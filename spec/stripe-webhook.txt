@@ -1,0 +1,52 @@
+POST /api/stripe/webhook   (Stripe Connect events for booking payments)
+==================
+Sources: app/booking/handler.go (StripeWebhook), payment.go (Webhook, settle,
+         completePayment, returnMoney), sync.go (paidBooking)
+         http/stripe/client.go (VerifyEvent, Checkout), db/repo/payment.go
+         (PaymentBySession, CompletePayment, ExpirePayment), main.go
+
+Route: no auth, body limit 256K, per-path rate limiter (main.go). Called by
+Stripe, server to server (no browser Origin, so the cross-origin check passes).
+Register it in the Stripe dashboard as a Connect webhook for
+checkout.session.completed and checkout.session.expired; its signing secret is
+STRIPE_WEBHOOK_SECRET.
+
+Before the handler runs:
+  rate limited                            -> HTTP 429 1007
+
+Responses: success is HTTP 200 {code: "0000", message: "Success", data: {}}.
+  Stripe not configured                          -> HTTP 500 1010
+  Stripe-Signature missing, wrong, or the timestamp more than 5 minutes off,
+  or STRIPE_WEBHOOK_SECRET empty                 -> HTTP 400 1001
+  the booking was canceled when the money arrived and the refund failed
+                                                 -> HTTP 500 1020 (Stripe retries)
+  Stripe read-back or database failure           -> HTTP 500 9999 (Stripe retries)
+
+Handler: Service.Webhook returns (rejected, err). rejected (a bad signature)
+is HTTP 400; any other error is HTTP 500; a body that cannot be read is HTTP
+400 1001.
+
+
+FLOW
+
+  verify Stripe-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body" with the
+  secret>, constant-time compare
+       |
+       v
+  other event types -> 200, ignored
+  data.object.id is the Checkout Session id
+  no payments row with that session, or the event names an account other
+  than the payment's Stripe account -> 200, ignored
+       |
+       v
+  the session is read back from Stripe (the event body is not trusted beyond
+  its id) and settled as in public-booking-detail.txt:
+    complete + paid                      -> payment paid, booking accepted
+    expired                              -> payment expired, booking canceled
+    anything else (complete but not paid) -> nothing changes, 200
+  a booking that becomes accepted starts the background work of
+  public-user-book.txt (calendar event, meeting, emails)
+  if the booking was already canceled when the money arrived, the money is
+  given back at once (a refund; one that fails
+  answers 1020)
+  repeated events change nothing (the payment is only updated from pending)

@@ -1,0 +1,25 @@
+GET /liveness, GET /readiness, GET /health   (probes)
+==================
+Sources: main.go (liveness, readiness, health, router), middleware/ratelimit.go (skipPaths)
+
+Route: /liveness, /readiness and /health are all registered on the echo router and
+go through the global middleware (Recover, Logger in local env, security headers,
+CORS, ref ID, request logging, handler timeout). The per-path rate limiter skips
+all three (skipPaths). They do not use the {code, message, data} envelope.
+
+
+FLOW
+
+  GET /liveness   -> HTTP 200 {"hostname": "<container hostname>"}
+  GET /readiness  -> HTTP 200, empty body
+  GET /health
+       |
+       v
+  ping the database (request context, so the handler timeout applies)
+       +-- ping fails -> HTTP 503 {"status": "down"}
+       |
+       v
+  HTTP 200 {"status": "ok"}
+
+  The 503 body never includes the database error, so connection details
+  are not exposed; the error is in the logs.

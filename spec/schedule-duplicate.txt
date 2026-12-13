@@ -1,0 +1,41 @@
+POST /api/schedule/:id/duplicate   (copy a schedule)
+==================
+Sources: app/availability/handler.go (Duplicate), service.go (Duplicate)
+         app/text.go (CopyName), db/repo/schedule.go (Schedule, AddSchedule), main.go
+
+Route: Bearer token (requireAuth) + body limit 1K, per-path rate limiter, cross-origin check (main.go).
+
+Before the handler runs:
+  rate limited                            -> HTTP 429 1007
+  no / invalid / expired token            -> HTTP 401 1005
+  token waiting for 2FA (MFA pending)     -> HTTP 401 1016
+  untrusted cross-origin POST             -> HTTP 403 1006
+
+Responses: success is HTTP 200 {code: "0000", message: "Success", data: ...}.
+Errors from the service are HTTP 500 with their code: 1001 invalid request,
+1010 not found, 1011 conflict (the user already has 999 schedules), 9999 anything else.
+
+
+FLOW
+
+  :id not an integer                 -> HTTP 400 1001
+  No body is read.
+       |
+       v
+  SELECT schedules WHERE id AND user_id
+       +-- no row (missing, or another user's) -> 1010
+       |
+       v
+  transaction (same as schedule-create.txt):
+    SELECT users WHERE id FOR UPDATE
+    count the user's schedules
+       +-- already 999 -> 1011
+    INSERT schedules {name = source name cut so that it plus " (copy)" fits
+                      in 100 characters, trimmed, then " (copy)" added;
+                      same time zone, weekly and overrides;
+                      is_default = the user has no default yet, so false
+                      for any user who already has a schedule}
+       +-- DB error -> 9999
+       |
+       v
+  data: the new Schedule (shape in schedule-list.txt)

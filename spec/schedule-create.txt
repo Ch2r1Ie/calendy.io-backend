@@ -1,0 +1,41 @@
+POST /api/schedule   (create a schedule)
+==================
+Sources: app/availability/handler.go (Create), service.go (Create), constant.go
+         db/repo/schedule.go (AddSchedule), sql/schema/05_availability.sql, main.go
+
+Route: Bearer token (requireAuth) + body limit 1K, per-path rate limiter, cross-origin check (main.go).
+
+Before the handler runs:
+  rate limited                            -> HTTP 429 1007
+  no / invalid / expired token            -> HTTP 401 1005
+  token waiting for 2FA (MFA pending)     -> HTTP 401 1016
+  untrusted cross-origin POST             -> HTTP 403 1006
+
+Responses: success is HTTP 200 {code: "0000", message: "Success", data: ...}.
+Errors from the service are HTTP 500 with their code: 1001 invalid request,
+1011 conflict (the user already has 999 schedules), 9999 anything else.
+
+
+FLOW
+
+  Body: {name, timeZone}             (not JSON -> HTTP 400 1001)
+       |
+       v
+  name      trimmed, 1..100 characters
+  timeZone  trimmed, 1..64 characters, a known IANA zone (Asia/Bangkok; "Local" is refused)
+       +-- any check fails -> 1001
+       |
+       v
+  weekly = Mon..Fri 540..1020 (9:00-17:00), Sat and Sun empty; overrides = []
+       |
+       v
+  transaction:
+    SELECT users WHERE id FOR UPDATE      (serialises this user's creates)
+    is_default = the user has no default yet
+    INSERT schedules {..., created_at = updated_at = now}
+       +-- DB error -> 9999
+       |
+       v
+  data: the new Schedule (shape in schedule-list.txt)
+
+  The frontend sends the browser's time zone and opens the editor for data.id.

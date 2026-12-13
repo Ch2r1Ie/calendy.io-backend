@@ -1,0 +1,37 @@
+POST /api/event-type/:id/hidden   (turn a link on or off for guests)
+==================
+Sources: app/event_type/handler.go (SetHidden), service.go (SetHidden)
+         db/repo/event_type.go (SetEventTypeHidden), main.go
+
+Route: Bearer token (requireAuth) + body limit 1K, per-path rate limiter, cross-origin check (main.go).
+
+Before the handler runs (in this order):
+  untrusted cross-origin POST             -> HTTP 403 1006
+  rate limited                            -> HTTP 429 1007
+  no / invalid / expired token            -> HTTP 401 1005
+  token waiting for 2FA (MFA pending)     -> HTTP 401 1016
+
+Responses: success is HTTP 200 {code: "0000", message: "Success", data: ...}.
+Errors from the service are HTTP 500 with their code: 1001 invalid request,
+1010 not found, 9999 anything else.
+
+
+FLOW
+
+  :id not an integer                -> HTTP 400 1001
+  Body: {hidden: true|false}        (not JSON -> HTTP 400 1001)
+  hidden missing                    -> 1001
+       |
+       v
+  UPDATE event_types SET hidden, updated_at WHERE id AND user_id
+       +-- no row (missing, or another user's) -> 1010
+       +-- DB error                             -> 9999
+       |
+       v
+  data: the updated EventType (shape in event-type-list.txt)
+
+  The Links page switch sends hidden = !checked. A hidden link is off: it is
+  left off the public profile, and its own URL, its slots and booking all
+  answer 1010 as if it did not exist (public-user-link.txt). Bookings already
+  made are not touched; their manage, cancel and payment pages work by booking
+  uid, not by link. Turning the link back on makes the URL work again.

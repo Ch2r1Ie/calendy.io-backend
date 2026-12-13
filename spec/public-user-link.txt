@@ -1,0 +1,33 @@
+GET /api/public/user/:handle/link/:link   (one personal booking link)
+==================
+Sources: app/booking/handler.go, personal.go, model.go
+         db/repo/user.go (UserByHandle), event_type.go (EventTypeBySlug), main.go
+
+Route: no auth; per-path rate limiter (main.go).
+The frontend page is /booking/<handle>/<link> (public/_redirects -> /u/link). Existing /u/<handle>/<link> and /profile/<handle>/<link> links remain supported.
+
+Before the handler runs:
+  rate limited                            -> HTTP 429 1007
+
+Responses: success is HTTP 200 {code: "0000", message: "Success", data: ...}.
+Errors from the service are HTTP 500 with their code:
+1010 not found, 9999 anything else.
+
+
+FLOW
+
+  user by handle as in public-user-profile.txt   -> 1010
+  link slug: empty or longer than 64 characters  -> 1010
+  the user's link with that slug, not hidden     -> else 1010
+  (a hidden link answers 1010 here, in public-user-slots.txt and in
+   public-user-book.txt, exactly like a link that does not exist)
+       |
+       v
+  data: {host: {...as in public-user-profile.txt},
+         link: {id (string), title, slug, description, durationMinutes, location (first
+                available option), locationAddress, locationOptions: [platform types],
+                price: {amountCents, currency} | null,
+                seats: {perSlot, showAvailability} | null,
+                questions: [{id, type, label, required}] (hidden questions left out)}}
+
+  Automatic Zoom and Teams options are exposed only while the owner has an active, configured connection. Links with no available location are omitted or return 1010. Reusable meeting URLs remain available without an integration.

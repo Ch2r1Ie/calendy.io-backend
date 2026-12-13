@@ -1,0 +1,112 @@
+POST /api/public/user/:handle/link/:link/book   (a guest books a personal link)
+==================
+Sources: app/booking/handler.go, personal.go, book.go, slots.go, seats.go, payment.go,
+         sync.go, service.go
+         app/notify/*, app/calendar/event.go, app/calendar/busy.go
+         db/repo/user.go (UserByHandle), profile.go, event_type.go, schedule.go (DefaultSchedules),
+         booking.go (AddBooking, HostBusy, SetBookingMeetingURL), payment.go (CompletePayment),
+         time_off.go, main.go
+
+Route: no auth + body limit 4K; per-path rate limiter, cross-origin check (main.go).
+
+Before the handler runs:
+  rate limited                            -> HTTP 429 1007
+  untrusted cross-origin POST             -> HTTP 403 1006
+
+Responses: success is HTTP 200 {code: "0000", message: "Success", data: ...}.
+Errors from the service are HTTP 500 with their code:
+1001 invalid request, 1010 not found, 1017 slot unavailable, 1020 payment unavailable,
+2000 an Apple Calendar lookup failed, 9999 anything else.
+
+
+FLOW
+
+  Body: {start, name, email, phone, notes, answers, guests, timeZone, location?}
+        (not JSON -> HTTP 400 1001)
+  start RFC 3339; name trimmed 1..100 characters; email a valid address;
+  notes trimmed, at most 1000 characters; timeZone a known IANA zone, not
+  "Local" (the guest's)                                        -> 1001
+  phone optional; when set, trimmed 5..30 characters, only digits and
+  + space - ( ) ., at least 5 digits                           -> 1001
+  the link's questions (public-user-link.txt) are applied by type:
+    phone    hidden -> phone cleared; required and empty -> 1001
+    notes    hidden -> notes cleared; required and empty -> 1001
+    guests   hidden -> no guests; else more than 10 entries, or any address
+             not valid -> 1001 (blank and duplicate entries, and the guest's
+             own email, are dropped); required and none left -> 1001
+    short, long  answers[question id] trimmed, at most 1000 characters;
+             required and empty -> 1001; hidden -> ignored
+  guests are only read when the link has a guests question
+  user and link as in public-user-link.txt                     -> 1010
+       |
+       v
+  no location option available (public-user-link.txt)            -> 1010
+  location omitted: the first available option; given: it must be one of
+  the available options                                          -> 1001
+  start earlier than now + 60 min, or later than now + 60 days -> 1017
+  start is not a slot start (public-user-slots.txt) of the host's default
+  schedule for the link's duration, or there is no default schedule -> 1017
+  start overlaps time off, a blocked holiday or a calendar busy time -> 1017
+       |
+       v
+  one transaction (repo AddBooking):
+    lock the host's users row
+    same link + start + guest email already booked (not canceled)
+       -> return that booking again (retries are safe, nothing is re-sent)
+    the host has a booking that overlaps                        -> 1017
+    INSERT bookings (event_type_id = the link, status accepted, random uid)
+    and booking_hosts (the host)
+       |
+       v
+  data: {uid, start, end (UTC), hosts: [host name], locationUrl, status, checkoutUrl?}
+    locationUrl is the chosen option's own URL (the link's meeting URL for
+    "custom", or a fixed Zoom/Teams URL), else ""
+    (also "" while the booking waits for payment)
+    status is accepted, or awaiting-payment for a paid link
+
+  PAID LINK (link.price set):
+    the host's Stripe account must still be connected     -> else 1020
+    the booking is inserted as awaiting-payment with payment_expires_at = now + 33 min
+    a Stripe Checkout Session is made on the host's account (Stripe-Account
+    header, card only, expires after 31 min): mode payment; success and cancel return to
+    FRONTEND_URL/booking?uid=<uid>&payment=done|canceled
+       +-- Stripe fails -> the booking is canceled ("Payment not completed") -> 1020
+    a payments row (status pending) keeps the session id and checkoutUrl
+    data.checkoutUrl is where the guest pays. A retry with the same start and
+    email returns the same booking and, while still unpaid, the same checkoutUrl.
+    No emails, calendar event or video meeting are made until payment
+    (stripe-webhook.txt, public-booking-detail.txt).
+
+  SEATS (link.seats set): the overlap check inside the transaction ignores this
+  link's bookings at the same start while fewer than perSlot exist, so up to
+  perSlot guests share the time (1017 once full). The first confirmed seat makes
+  the calendar event and meeting as above; later seats reuse its meeting link and
+  get their own confirmation email, with no new calendar event. If the first
+  seat's link is not ready yet, the later seat's email says the host will share
+  it. A canceled seat keeps the shared event and meeting while other seats remain.
+
+  After the response, only for a new booking, in the background (one job,
+  45 s limit, never undoes the booking; failures are logged as counts only):
+    1. Meeting room: for location "zoom" or "microsoft-teams" with no fixed
+       URL, the first host's connected account creates the meeting
+       (integrations.txt). Skipped for a later seat of a seats link, which
+       reuses the first seat's meeting link.
+    2. Calendar events: the host, if connected to Google, Outlook or Apple
+       Calendar and picked a destination calendar, gets an event there
+       (no provider invite; the guest is listed; calendar-overview.txt). For
+       location "google-meet" the first Google event asks Google for a Meet
+       link. A host without Google Calendar gets no Meet link; the emails
+       then say the host will share it.
+    3. The meeting URL (the Meet link, or the Zoom/Teams link) is saved on the
+       booking (bookings.meeting_url).
+    4. Emails (app/notify): guest confirmation, one invitation per extra
+       guest, host notice; each with invite.ics. The "Where" line shows the
+       address (in-person), the link URL (custom), the Google Meet, Zoom or
+       Teams link, "Phone call", or "<label> (the host will share the link)"
+       while no link exists yet (a later seat, or a host without Google
+       Calendar). Guest and host emails show the same link. Send failures are
+       logged as counts only.
+
+  The selected option is saved with the booking and used for its confirmation, guest page and calendar event.
+
+  Automatic Zoom and Teams options are exposed only while the owner has an active, configured connection. Links with no available location are omitted or return 1010. Reusable meeting URLs remain available without an integration.

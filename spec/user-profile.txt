@@ -1,0 +1,131 @@
+GET /api/me/profile    (read your profile and time settings)
+POST /api/me/profile   (save your profile and time settings)
+==================
+Sources: app/user/handler.go (Profile, SaveProfile), service.go, constant.go, model.go
+         app/timezone.go (ValidTimeZone), app/error.go,
+         db/repo/user.go (User, HandleIsReserved, reservedHandles, addUser), db/repo/profile.go (SaveProfile),
+         sql/schema/01_user.sql, main.go
+
+Route: Bearer token (requireAuth), per-path rate limiter (main.go).
+POST also: body limit 16K, cross-origin check.
+
+Before the handler runs:
+  rate limited                            -> HTTP 429 1007
+  no / invalid / expired token            -> HTTP 401 1005
+  token waiting for 2FA (MFA pending)     -> HTTP 401 1016
+  untrusted cross-origin POST             -> HTTP 403 1006
+
+Responses: success is HTTP 200 {code: "0000", message: "Success", data: ...}.
+Errors from the service are HTTP 500 with their code:
+GET:  1010 not found, 9999 anything else.
+POST: 1001 invalid request, 1010 not found, 1018 username taken or reserved,
+      9999 anything else.
+
+
+PROFILE (data of both routes)
+
+  {
+    "name":       "Ann Lee",
+    "email":      "ann@example.com",      sign-in email, read only here
+    "picture":    "https://...",          from the sign-in provider or the photo routes; read only here; "" when none
+    "handle":     "ann-lee",              public username: calendy.io/<handle>
+    "headline":   "Product designer",     "" when empty
+    "bio":        "...",                  may contain line breaks
+    "location":   "Bangkok, Thailand",
+    "website":    "https://ann.dev",      "" when empty
+    "socials":    [{"type": "linkedin", "url": "https://www.linkedin.com/in/ann"}],
+                                          [] when none, in the order saved
+    "timeZone":   "Asia/Bangkok",         IANA name, "UTC" for a new account
+    "timeFormat": "12h",                  "12h" | "24h", "12h" for a new account
+    "weekStart":  "sunday"                "sunday" | "monday", "sunday" for a new account
+  }
+
+
+GET FLOW
+
+  User(userID)
+       +-- no row (deleted meanwhile) -> 1010
+       |
+       v
+  data: profile
+
+
+POST FLOW
+
+  Body: {name, handle, headline, bio, location, website, socials,
+         timeZone, timeFormat, weekStart}          (not JSON -> HTTP 400 1001)
+  Every field is saved; send the whole profile, not only the changed part.
+  email and picture are ignored if sent.
+       |
+       v
+  User(userID)                                   no row -> 1010
+       |
+       v
+  name        trimmed, 1..100 characters
+  headline    trimmed, at most 100 characters
+  bio         trimmed, at most 500 characters
+  location    trimmed, at most 100 characters
+  website     trimmed; "" or an http(s) URL with a host, at most 200 characters
+  timeZone    trimmed IANA name the server knows (not "Local"), at most 64
+  timeFormat  "12h" or "24h"
+  weekStart   "sunday" or "monday"
+       +-- fails -> 1001
+       |
+       v
+  handle      trimmed and lower-cased, 3..40 characters,
+              ^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$          -> else 1001
+              a reserved word                            -> 1018
+       |
+       v
+  socials     null or a list of at most 8 {type, url}, one per type
+              type  linkedin, x, instagram, github, youtube, tiktok, facebook,
+                    threads, bluesky, dribbble, behance, medium
+              url   trimmed, https, at most 200 characters, no user:password,
+                    host is the type's site (www. allowed):
+                    linkedin.com, x.com or twitter.com, instagram.com, github.com,
+                    youtube.com, tiktok.com, facebook.com, threads.com or threads.net,
+                    bsky.app, dribbble.com, behance.net, medium.com,
+                    and a path after the host
+       +-- fails -> 1001
+       |
+       v
+  UPDATE users SET every field above, updated_at = now
+       +-- another user has this handle (any letter case) -> 1018
+       +-- no row                                         -> 1010
+       |
+       v
+  data: profile as saved (trimmed values, lower-case handle)
+        in this response because it is not read back on save (GET returns it)
+
+  Reserved handles (db/repo/user.go reservedHandles): home links bookings
+  availability teams team t apps insights settings login signup logout api book
+  booking u p admin help support about pricing terms privacy static _next
+  favicon.ico robots.txt sitemap.xml www mail calendy events icon.svg 404 500.
+  They are the frontend's top-level routes and files plus a few kept for later.
+  Some can never pass the format check (t, _next, favicon.ico); those answer
+  1001 because the format is checked first.
+
+  Changing the handle changes the public URL at once; the old one is not
+  kept or redirected, and someone else may take it.
+
+  GET /api/auth/session returns handle, timeZone, timeFormat and weekStart
+  too, so the app can format dates without loading the profile.
+
+
+HANDLE ON FIRST SIGN-IN (db/repo/user.go addUser, called by the auth middleware
+for a new Supabase subject, see auth-supabase.txt)
+
+  A new user gets a handle in the same transaction that creates the row:
+    email local part (before the last @), lower-cased; every run of characters
+    other than a-z 0-9 becomes one '-'; '-' trimmed from both ends; cut to 40
+    empty                   -> "user"
+    shorter than 3          -> "<part>-user"            (jo -> jo-user)
+  A reserved or used base gets the first free "-2", "-3", ... suffix, the base
+  shortened so the whole handle stays within 40 characters.
+  INSERT ... ON CONFLICT (lower(handle)) DO NOTHING; when a parallel sign-in took
+  the same handle first, it looks again (3 times), then tries random suffixes
+  "-1000".."-9999" (up to 12 tries in all), so parallel sign-ups never fail on
+  the handle. Signing in again never changes the handle or the name.
+  A verified email that matches an existing user (any letter case) links the
+  sign-in to that user; no row is created.
+  A row inserted by hand without a handle gets "new-user-<n>" from a sequence.

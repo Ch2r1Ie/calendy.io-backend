@@ -1,0 +1,42 @@
+GET /api/calendar   (the signed-in user's calendar connections)
+==================
+Sources: app/calendar/handler.go (List), service.go (List)
+         db/repo/calendar.go (CalendarConnections, ConnectedCalendars), main.go
+
+Route: Bearer token (requireAuth), per-path rate limiter (main.go). Reads the
+database only; no call to a provider.
+
+Before the handler runs:
+  rate limited                            -> HTTP 429 1007
+  no / invalid / expired token            -> HTTP 401 1005
+  token waiting for 2FA (MFA pending)     -> HTTP 401 1016
+
+Responses: success is HTTP 200 {code: "0000", message: "Success", data: ...}.
+Errors from the service are HTTP 500: 2000 database error.
+
+
+FLOW
+
+  available = the provider ids that are configured, in the order google,
+  outlook, apple; [] when none is
+       |
+       v
+  connections of the user, at most one per provider, ordered by provider name
+  (apple, google, outlook); each with its calendars in the provider's list order
+       |
+       v
+  {
+    available: ["google", "outlook", "apple"],
+    connections: [{
+      provider: "google" | "outlook" | "apple",
+      account: "name@gmail.com",
+      status: "ok" | "reconnect",
+      calendars: [{id, name, color, primary, writable, checkConflicts, isDestination}]
+    }]
+  }
+
+  writable: the user can add events to it (Google role owner or writer, Outlook
+  canEdit, Apple a write privilege); only a writable calendar can be the
+  destination. color is "#" followed by 3 to 31 hex digits (kept as saved);
+  anything else from the provider becomes #4285F4. A connection can exist while available
+  is [] (config removed later): show it, but connecting is off.

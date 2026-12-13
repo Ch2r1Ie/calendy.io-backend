@@ -1,0 +1,92 @@
+POST /api/event-type   (create a link)
+==================
+Sources: app/event_type/handler.go (Create), service.go (Create, buildEventType,
+         encodeLocationOptions, checkPaymentAndSeats, validateVideo), constant.go,
+         model.go, db/repo/event_type.go (AddEventType), db/repo/question.go
+         (NormalizeQuestions), sql/schema/04_event_type.sql, main.go
+
+Route: Bearer token (requireAuth) + body limit 8K, per-path rate limiter, cross-origin check (main.go).
+
+Before the handler runs (in this order):
+  untrusted cross-origin POST             -> HTTP 403 1006
+  rate limited                            -> HTTP 429 1007
+  no / invalid / expired token            -> HTTP 401 1005
+  token waiting for 2FA (MFA pending)     -> HTTP 401 1016
+
+Responses: success is HTTP 200 {code: "0000", message: "Success", data: ...}.
+Errors from the service are HTTP 500 with their code: 1001 invalid request,
+1011 conflict, 9999 anything else.
+
+
+FLOW
+
+  Body: {title, slug, description?, durationMinutes, kind, timeZone, location,
+         locationUrl?, locationAddress?, locationOptions?, payment?, seats?,
+         questions?}
+         (not JSON -> HTTP 400 1001)
+       |
+       v
+  title         trimmed, 1..100 characters
+  slug          trimmed, 1..64 of a-z 0-9 '-', not only dashes
+  description   optional, trimmed, at most 1000 characters (plain text, shown to
+                guests under the title; "" when omitted)
+  durationMinutes 5..720
+  kind          personal | template
+  timeZone      trimmed, 1..64 characters, a known IANA zone (Asia/Bangkok; "Local" is refused)
+  location      google-meet | zoom | microsoft-teams | phone | in-person | custom
+  location custom:    locationUrl trimmed, an http(s) URL with a host, at most 2048
+  location in-person: locationAddress trimmed, 1..200 characters
+       +-- any check fails -> 1001
+       |
+       v
+  locationUrl is stored only for custom and locationAddress only for in-person;
+  both are "" for every other location, whatever was sent
+       |
+       v
+  INSERT event_types {user_id, ..., hidden false, created_at = updated_at = now}
+       +-- this user already has a link with this slug -> 1011
+       +-- DB error                                    -> 9999
+       |
+       v
+  data: the new EventType (shape in event-type-list.txt)
+
+  Slugs are unique per user, not across users. The frontend shows 1011 as "You
+  already have a link at this URL" on the URL field. kind is stored only.
+  location and locationOptions decide the meeting options a guest can pick
+  when booking.
+
+  Optional payment and seats (cal.com "Payments & Seats"):
+    payment {priceCents, currency}   (the guest pays when booking)
+      currency      usd eur gbp thb sgd aud cad jpy (any case, stored lowercase)
+      priceCents    at least the Stripe minimum for the currency (usd/eur/sgd/aud/
+                    cad/jpy 50, gbp 30, thb 1000), at most 99999999
+      the user must have a connected Stripe account (integrations.txt)
+    seats {perSlot 2..1000, showAttendees, showAvailability (false when omitted)}
+       +-- any check fails, or Stripe is not connected or not configured -> 1001
+       +-- database error while reading the Stripe connection           -> 9999
+  Omitted payment = free link; omitted seats = one guest per time.
+
+  Optional locationOptions lists the meeting platforms the host offers, each
+  {type, url?, address?}. At most one entry per type, types from the location list.
+    the primary location must be one of them when the list is sent
+    zoom and microsoft-teams: url optional, but if sent it must be http(s);
+                              without a url the user's account for that platform
+                              must be connected (integrations.txt) -> else 1001
+    custom: url required, http(s)
+    in-person: address required, 1..200 characters
+    other types keep no url or address
+  Duplicate types, invalid entries and more than six entries -> 1001.
+  Omitted list = only the primary location (and the connection rule above
+  applies to a primary zoom or microsoft-teams without a url).
+
+  Optional questions = the booking form's questions, at most 20:
+    {id, type, label, required, hidden}
+      type name | email | phone | notes | guests: built-in, id must equal type
+      type short | long: id 1..40 of a-z 0-9 '-', not a built-in name
+      label trimmed, 1..100 characters
+      ids must be unique
+       +-- any check fails -> 1001
+    name and email are always required and shown; hidden clears required;
+    built-in questions not sent are added with their defaults (name, email,
+    notes shown; phone and guests hidden); notes is always last.
+    Omitted or empty = the default set.

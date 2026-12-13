@@ -1,0 +1,171 @@
+Calendar app contract (Google, Outlook and Apple calendars)
+==================
+Sources: app/calendar/*.go, http/calendarapi, http/google_calendar, http/microsoft_calendar,
+         http/apple_calendar, db/repo/calendar.go,
+         sql/schema/09_calendar.sql, config/config.go (Calendar), main.go
+
+What it does: a calendy user connects a Google, Outlook or Apple calendar
+account (one connection per provider). calendy reads free/busy times on the
+calendars the user picks ("check for conflicts") so guests cannot book over
+them, and adds each new booking as an event on the one calendar the user
+picks (the destination). It never reads event titles or details: only the
+calendar list (names, colors, access role) and free/busy. It writes only the
+events it creates, with sendUpdates=none (the provider sends no invitation;
+calendy sends its own email).
+
+One calendar.Service holds a registry of providers (google, outlook, apple);
+each is a calendarapi.Client built in main.go only when configured. Routes
+(all `:provider` routes answer 1010 for any other provider id):
+
+  GET  /api/calendar                          calendar-list.txt
+  POST /api/calendar/:provider/start          calendar-start.txt
+  GET  /api/calendar/:provider/callback       calendar-callback.txt
+  POST /api/calendar/:provider/calendars      calendar-calendars.txt
+  POST /api/calendar/:provider/refresh        calendar-refresh.txt
+  POST /api/calendar/:provider/disconnect     calendar-disconnect.txt
+  POST /api/calendar/apple/connect            calendar-apple.txt
+  GET  /api/calendar/busy?from=&to=           calendar-busy.txt
+
+Repository failures in these routes answer 2000 (not 9999), except in
+GET /api/calendar/busy, where a failed connection lookup answers 9999.
+
+
+CONFIG
+
+  CALENDAR_TOKEN_KEY                        32 bytes base64, AES-256-GCM key for stored credentials
+  Google:  GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET (the same OAuth client as
+           before), GOOGLE_CALENDAR_REDIRECT_URL
+           https://api.<domain>/api/calendar/google/callback
+  Outlook: MS_GRAPH_CLIENT_ID, MS_GRAPH_CLIENT_SECRET, OUTLOOK_CALENDAR_REDIRECT_URL
+           (Microsoft scopes User.Read, Calendars.ReadWrite, offline_access)
+  Apple:   no OAuth; needs only the token key
+
+  Google is "available" only when its three values are set and the key is 32
+  bytes; Outlook and Apple need the 32-byte key (Outlook also its three
+  values). Otherwise the API still starts: GET /api/calendar answers
+  available without that provider, start answers {url} with ?error=unavailable
+  (a 1010 for an unknown id), refresh answers 1010, Busy skips the provider
+  and AddBookingEvents skips users without a connection. A CALENDAR_TOKEN_KEY
+  that is set but not 32 bytes of base64 stops boot, like the other keys.
+  Changing the key makes every stored credential unreadable: each connection
+  turns status "reconnect" on its next use.
+
+
+GOOGLE OAUTH
+
+  Scopes: openid, email,
+          https://www.googleapis.com/auth/calendar.calendarlist.readonly,
+          https://www.googleapis.com/auth/calendar.freebusy,
+          https://www.googleapis.com/auth/calendar.events
+  access_type=offline, prompt=consent, include_granted_scopes=true, PKCE S256.
+  All three calendar scopes must be granted (Google lets people untick
+  them); otherwise the callback answers ?error=scope and saves nothing.
+  The account email and subject come from the ID token returned by the
+  token endpoint over TLS (iss, aud = client id, exp checked; the signature is
+  not checked because the token came straight from Google's token endpoint).
+  Subject and email must both be non-empty.
+
+
+STORAGE (sql/schema/09_calendar.sql)
+
+  calendar_connections   one row per (user, provider google|outlook|apple):
+                         account subject and email, refresh_token_enc
+                         (app.Encrypt with CALENDAR_TOKEN_KEY; for Apple the
+                         encrypted {username, password}; never stored or
+                         logged plain), status ok | reconnect
+  connected_calendars    the account's calendar list: id, name, color,
+                         is_primary, writable (can add events), check_conflicts,
+                         is_destination (at most one per connection, only a
+                         writable calendar)
+  booking_calendar_events  booking_id -> (user_id, provider, calendar_id,
+                         event_id) for events calendy created; deleted with
+                         the booking (ON DELETE CASCADE) or the user's
+                         connection
+
+  Access tokens are never stored: they live in memory per user and are
+  refreshed with the refresh token when expired (one refresh at a time per
+  user and provider). When the provider returns a new refresh token it replaces the stored one.
+
+
+STATUS "reconnect" AND CODE 1019
+
+  A refresh that the provider answers invalid_grant / 401, or an API 401 right after
+  a fresh refresh, sets status = reconnect and the route answers 1019
+  "calendar access expired". While status is reconnect: Busy treats the user
+  as free, AddEvent/RemoveEvent return 1019, GET /api/calendar shows
+  status "reconnect". Connecting again (start/callback, or apple/connect) or
+  a successful POST /api/calendar/:provider/refresh sets it back to ok.
+
+
+SERVICE API FOR OTHER FEATURES (app/calendar)
+
+  Busy(ctx, userIDs []int64, from, to time.Time) ([]repo.Busy, error)
+    Busy times of each user's check-conflicts calendars across all of the
+    user's connected providers, merged per user, sorted by user then start.
+    Intervals are clipped to [from, to). The provider is asked for the range
+    rounded out to whole hours; the merged result is cached in memory 60 s per
+    (user, rounded range), across providers, and dropped when that user's
+    settings, connection or events change. Each provider connection gets 8 s; up to 8 users
+    are asked in parallel; ranges are split into 30-day pieces. Google sends
+    at most 50 calendars per freeBusy call; Outlook reads a calendarView per
+    calendar; Apple sends a CalDAV REPORT per calendar. A range longer than
+    366 days, or to <= from,
+    returns nothing. Connections with status reconnect are skipped.
+    Fail-open for Google and Outlook: when a provider's lookup fails (down,
+    timeout, DB error) that provider counts as free for the user, the other
+    providers' busy times are still used, the partial result is not cached and
+    one warning with only the number of failed users is logged; an auth
+    failure also sets status reconnect. Apple is fail-closed: an Apple
+    failure makes Busy return 2000. Otherwise the error is non-nil only when
+    ctx is done.
+
+  AddBookingEvents(ctx, bookingID int64, hostUserIDs []int64, ev app.CalendarEvent) (meetURL string, err error)
+    For each provider and each host (a booking has one host) that has no row
+    yet for this booking, inserts the event on the host's destination calendar
+    and saves a booking_calendar_events row (if the row cannot be saved, the
+    event is deleted again). Google: sendUpdates=none, the attendee is listed
+    but not invited, transparency opaque. Outlook: showAs busy, no attendee.
+    Apple: an iCalendar event with no attendee. app.CalendarEvent: Title (required),
+    Description, Location, Start, End (End > Start, else 1001), TimeZone (IANA;
+    invalid becomes UTC), AttendeeName, AttendeeEmail, Meet. Text is trimmed
+    and cut to 200 / 4000 / 500 / 100 runes. Hosts with no connection, no
+    destination or a provider that is off (1010 internally) are skipped; a
+    host whose access is gone (1019) or whose provider fails (2000) counts as
+    failed. Best effort: every host is tried; the error (if any) only says how
+    many of the host/provider pairs tried failed and holds no tokens or event text. Never roll a booking
+    back because of it; log it and go on. Safe to call twice.
+
+  RemoveBookingEvents(ctx, bookingID int64) error
+    Deletes each saved event (sendUpdates=none); the row is deleted when the
+    provider confirms, the event is already gone (404/410) or the host is no
+    longer connected. Rows that fail stay, and the error says how many failed.
+
+
+DISCONNECT AND REVOKE
+
+  Only Google is revoked (Outlook and Apple have nothing to revoke). Revoking
+  a Google token ends the whole grant for this OAuth client, so
+  calendy revokes only on disconnect and only when no other calendy user is
+  connected to the same Google account; a failed callback does not revoke.
+  Because sign-in uses the same client, the next Google sign-in may show the
+  consent screen again.
+
+
+LOGGING
+
+  The provider clients sit on http/httpx and log nothing. Error messages name
+  only the operation and HTTP status.
+
+
+GOOGLE MEET AND WHERE THIS IS USED
+
+  CalendarEvent.Meet asks Google for a Meet link (conferenceData
+  createRequest, conferenceDataVersion=1). AddBookingEvents keeps asking for it
+  until one event comes back with a link (when the insert reply has none, the
+  event is read again up to 5 times, 1 s apart). Once a link exists, the other
+  events (also Outlook and Apple ones) carry it as their location, and the link
+  is returned (only https://meet.google.com/ links are kept). app/booking calls:
+    Busy                  for every slot list and before every booking
+    AddBookingEvents      after a new booking, before the confirmation emails
+                          (personal links with location "google-meet" set Meet)
+    RemoveBookingEvents   after a host or guest cancels

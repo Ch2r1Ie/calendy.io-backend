@@ -1,0 +1,47 @@
+POST /api/me/onboarding   (finish or skip the first-run setup)
+==================
+Sources: app/user/handler.go, service.go, constant.go, model.go
+         app/timezone.go (ValidTimeZone), db/repo/user.go (CompleteOnboarding), main.go
+
+Route: Bearer token (requireAuth) + body limit 1K, per-path rate limiter, cross-origin check (main.go).
+
+Before the handler runs:
+  rate limited                            -> HTTP 429 1007
+  no / invalid / expired token            -> HTTP 401 1005
+  token waiting for 2FA (MFA pending)     -> HTTP 401 1016
+  untrusted cross-origin POST             -> HTTP 403 1006
+
+Responses: success is HTTP 200 {code: "0000", message: "Success", data: ...}.
+Errors from the service are HTTP 500 with their code:
+1001 invalid request, 1010 not found, 9999 anything else.
+
+
+FLOW
+
+  Body: {name, timeZone?}                (not JSON -> HTTP 400 1001)
+       |
+       v
+  name      trimmed, 1..100 characters                     -> else 1001
+  timeZone  optional; when not empty, trimmed IANA name the
+            server knows (not "Local"), at most 64          -> else 1001
+       |
+       v
+  UPDATE users SET name, updated_at = now,
+                   time_zone = timeZone, or unchanged when empty,
+                   onboarded_at = onboarded_at, or now when it was empty
+       +-- no row (user deleted meanwhile) -> 1010
+       |
+       v
+  data: {}
+
+  After this, GET /api/auth/session returns user.onboarded true and the
+  setup popup no longer opens. Calling it again only changes the name (and the time zone when sent); the
+  first onboarded_at is kept. Signing in again never overwrites the name.
+
+  Finishing the popup also creates a schedule and links through the schedule-*
+  and event-type-* routes; this route only stores the name, the time zone and
+  the flag. Skipping (closing the popup) calls it with the name in the box, or
+  the current name, or "Me" when both are empty, creates no links, and creates
+  a default "Working hours" schedule (Mon to Fri, 9:00 to 17:00, in the
+  browser's time zone) through the schedule-* routes when the account has no
+  schedule yet.

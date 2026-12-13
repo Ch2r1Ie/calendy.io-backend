@@ -1,0 +1,53 @@
+GET /api/insights/bookings?from=&to=&timeZone=   (Insights, Bookings tab)
+==================
+Sources: app/insights/handler.go, service.go, constant.go, model.go
+         app/timezone.go (LoadTimeZone), db/repo/insights.go, main.go
+
+Route: Bearer token (requireAuth), per-path rate limiter (main.go).
+
+Before the handler runs (in this order):
+  rate limited                            -> HTTP 429 1007
+  no / invalid / expired token            -> HTTP 401 1005
+  token waiting for 2FA (MFA pending)     -> HTTP 401 1016
+
+Responses: success is HTTP 200 {code: "0000", message: "Success", data: ...}.
+Errors from the service are HTTP 500 with their code:
+1001 invalid request, 9999 anything else.
+A query string that cannot be bound is HTTP 400 1001.
+
+
+FLOW
+
+  from, to   RFC 3339; to after from; at most 366 days apart
+  timeZone   1..64 characters, a known IANA zone, not "Local" (buckets are cut in it)
+       +-- any check fails -> 1001
+       |
+       v
+  bookings in scope = bookings the caller hosts (booking_hosts)
+  counted by start time in [from, to)
+       |
+       v
+  unit = day when to - from <= 31 days, week when <= 183 days, else month
+  (weeks start on Monday, all in timeZone)
+       |
+       v
+  data: {
+    from, to (UTC), unit ("day"|"week"|"month"), timeZone,
+    totals:   {bookings, completed, upcoming, canceled, averageMinutes},
+    previous: same shape, for the period of the same length just before from,
+    trend: [{date: "YYYY-MM-DD" (bucket start), bookings, completed, canceled}]
+           one entry per bucket from the bucket holding from up to to,
+           empty buckets included,
+    popularLinks: [{title, linkSlug, bookings}]  top 10 by bookings, grouped by
+           booking title and link; linkSlug is "" once the link is deleted,
+    topGuests: [{name, email, bookings}]  top 10, grouped by trimmed,
+           case-insensitive email; name is from the guest's latest booking in range
+  }
+
+  bookings        every booking in the range, cancelled ones included
+  completed       accepted and already ended
+  upcoming        not cancelled and not ended yet
+  canceled        cancelled
+  averageMinutes  average length of the bookings that weren't cancelled, rounded
+                  (0 when there are none)
+  trend.bookings, popularLinks and topGuests leave cancelled bookings out.

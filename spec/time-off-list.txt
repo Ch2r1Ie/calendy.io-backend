@@ -1,0 +1,57 @@
+GET /api/time-off   (the signed-in user's time off and blocked holidays)
+==================
+Sources: app/timeoff/handler.go (List), service.go (List), model.go
+         db/repo/time_off.go (TimeOffs, TimeOffHolidays, TimeOffHolidayCountry),
+         sql/schema/08_time_off.sql, main.go
+
+Route: Bearer token (requireAuth), per-path rate limiter (main.go).
+
+Before the handler runs:
+  rate limited                            -> HTTP 429 1007
+  no / invalid / expired token            -> HTTP 401 1005
+  token waiting for 2FA (MFA pending)     -> HTTP 401 1016
+
+Responses: success is HTTP 200 {code: "0000", message: "Success", data: ...}.
+Errors from the service are HTTP 500 with their code: 9999 anything else.
+
+
+FLOW
+
+  SELECT time_off WHERE user_id ORDER BY start_date, id
+  SELECT time_off_holidays WHERE user_id ORDER BY holiday_date, country, name
+  SELECT time_off_settings.holiday_country WHERE user_id
+       +-- DB error -> 9999
+       |
+       v
+  data: {
+    entries:        [Entry, ...]            ([] when none),
+    holidayCountry: "US" | null             (the country last picked on the
+                                             Holidays tab; null until the user
+                                             saves holidays with pick true),
+    holidays:       [BlockedHoliday, ...]   (every country, [] when none)
+  }
+
+  Entry:
+    {
+      id:       string (bigint as text),
+      start:    "YYYY-MM-DD"  first day away,
+      end:      "YYYY-MM-DD"  last day away (inclusive),
+      timeZone: string (IANA zone the dates are read in),
+      reason:   "vacation" | "travel" | "sick" | "public-holiday" | "other",
+      note:     string (0..200 characters, "" when none)
+    }
+
+  BlockedHoliday:
+    {
+      country:  "US" (two uppercase letters),
+      date:     "YYYY-MM-DD",
+      name:     string (1..100 characters),
+      timeZone: string (IANA zone the day is read in)
+    }
+
+  Every day of an entry, and every blocked holiday, is a whole day from local
+  midnight to the next local midnight in its own timeZone.
+  repo.TimeOffSpans (db/repo/time_off.go) turns them into UTC busy spans; the
+  booking service (main.go wires it in) treats them as busy time when it builds
+  slots and when it checks a booking.
+  Past entries stay listed until the user deletes them; nothing prunes them.

@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.template
+.git
+.claude
+.agents
+spec
+sql
+*.md
