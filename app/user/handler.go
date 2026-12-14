@@ -23,6 +23,7 @@ func (h *Handler) CompleteOnboarding(c echo.Context) error {
 	userID := middleware.UserID(c)
 
 	var req OnboardingRequest
+
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
@@ -51,6 +52,7 @@ func (h *Handler) SaveProfile(c echo.Context) error {
 	userID := middleware.UserID(c)
 
 	var req ProfileRequest
+
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
@@ -68,6 +70,7 @@ func (h *Handler) Delete(c echo.Context) error {
 	userID := middleware.UserID(c)
 
 	var req DeleteRequest
+
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
@@ -84,10 +87,12 @@ func (h *Handler) SavePhoto(c echo.Context) error {
 	if err != nil {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
+
 	profile, err := h.svc.SavePhoto(c.Request().Context(), middleware.UserID(c), data)
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
 	}
+
 	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(profile))
 }
 
@@ -96,5 +101,6 @@ func (h *Handler) RemovePhoto(c echo.Context) error {
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
 	}
+
 	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(profile))
 }

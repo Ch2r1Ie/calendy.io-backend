@@ -24,6 +24,7 @@ func (h *Handler) List(c echo.Context) error {
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
 	}
+
 	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(v))
 }
 
@@ -33,6 +34,7 @@ func (h *Handler) Start(c echo.Context) error {
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
 	}
+
 	c.SetCookie(app.StateCookie(cookieName, cookiePath, cookie, int(stateTTL/time.Second), h.cookieSecure))
 	resp := StartResponse{URL: u}
 	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(resp))
@@ -41,9 +43,11 @@ func (h *Handler) Start(c echo.Context) error {
 func (h *Handler) Callback(c echo.Context) error {
 	c.Response().Header().Set("Cache-Control", "no-store")
 	value := ""
+
 	if ck, err := c.Cookie(cookieName); err == nil {
 		value = ck.Value
 	}
+
 	dest := h.svc.Callback(c.Request().Context(), c.Param("provider"), c.QueryParam("code"), c.QueryParam("error"), c.QueryParam("state"), value)
 	c.SetCookie(app.StateCookie(cookieName, cookiePath, "", -1, h.cookieSecure))
 	return c.Redirect(http.StatusFound, dest)
@@ -54,5 +58,6 @@ func (h *Handler) Disconnect(c echo.Context) error {
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
 	}
+
 	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(struct{}{}))
 }

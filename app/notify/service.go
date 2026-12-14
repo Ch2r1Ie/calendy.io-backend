@@ -39,18 +39,23 @@ func (n *Notifier) BookingConfirmed(ctx context.Context, uid, meetingURL string)
 		if strings.HasPrefix(meetingURL, "https://meet.google.com/") {
 			nt.where = "Google Meet: " + meetingURL
 		}
+
 		ev := icsEvent{method: icsMethodRequest, sequence: sequenceBooked, stamp: stamp}
 		out := make([]email.Message, 0, len(nt.hosts)+1)
 		guestEv := ev
 		guestEv.url = nt.manageURL
 		out = append(out, guestConfirmed(nt, buildICS(nt, guestEv)))
+
 		for _, g := range nt.guests {
 			out = append(out, extraGuestConfirmed(nt, g, buildICS(nt, ev)))
 		}
+
 		hostICS := buildICS(nt, ev)
+
 		for _, h := range nt.hosts {
 			out = append(out, hostBooked(nt, h, hostICS))
 		}
+
 		return out
 	}, uid)
 }
@@ -67,15 +72,18 @@ func (n *Notifier) BookingCanceledByGuest(ctx context.Context, uid string) {
 		event := icsEvent{method: icsMethodCancel, sequence: sequenceCanceled, stamp: stamp}
 		ics := buildICS(nt, event)
 		out := make([]email.Message, 0, len(nt.hosts))
+
 		for _, h := range nt.hosts {
 			out = append(out, hostCanceled(nt, h, ics))
 		}
+
 		return out
 	}, uid)
 }
 
 func (n *Notifier) background(ctx context.Context, failMsg string, build func(notice, time.Time) []email.Message, uid string) {
 	ctx = context.WithoutCancel(ctx)
+
 	go func() {
 		ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 		defer cancel()
@@ -85,13 +93,16 @@ func (n *Notifier) background(ctx context.Context, failMsg string, build func(no
 			slog.ErrorContext(ctx, failMsg, slog.String("stage", "load"), slog.Int("failed", 1), slog.Int("total", 1))
 			return
 		}
+
 		msgs := build(nt, n.now().UTC())
 		failed := 0
+
 		for _, m := range msgs {
 			if err := n.send(ctx, m); err != nil {
 				failed++
 			}
 		}
+
 		if failed > 0 {
 			slog.ErrorContext(ctx, failMsg, slog.String("stage", "send"), slog.Int("failed", failed), slog.Int("total", len(msgs)))
 		}
@@ -105,6 +116,7 @@ func (n *Notifier) send(ctx context.Context, m email.Message) error {
 		m.Attachments = nil
 		return n.sender.Send(ctx, m)
 	}
+
 	return err
 }
 
@@ -113,11 +125,13 @@ func (n *Notifier) load(ctx context.Context, uid string) (notice, error) {
 	if err != nil {
 		return notice{}, err
 	}
+
 	ids := []int64{v.Booking.ID}
 	hosts, err := n.repo.BookingHosts(ctx, ids)
 	if err != nil {
 		return notice{}, err
 	}
+
 	return toNotice(v, hosts, n.frontendURL), nil
 }
 
@@ -137,9 +151,11 @@ func toNotice(v repo.BookingView, hosts []repo.BookingHost, frontendURL string) 
 		hosts:     make([]person, 0, len(hosts)),
 		manageURL: frontendURL + "/booking?uid=" + b.UID,
 	}
+
 	for _, h := range hosts {
 		out.hosts = append(out.hosts, person{name: app.DisplayName(h.Name, h.Email), email: h.Email, zone: h.TimeZone})
 	}
+
 	return out
 }
 
@@ -150,31 +166,39 @@ func where(v repo.BookingView) string {
 	case "custom":
 		return v.LocationURL
 	}
+
 	label, ok := locationLabels[v.Location]
 	if !ok {
 		return ""
 	}
+
 	if url := v.JoinURL(); url != "" {
 		return label + ": " + url
 	}
+
 	if v.Location == "phone" {
 		return label
 	}
+
 	return label + " (the host will share the link)"
 }
 
 func parseAnswers(raw []byte) []repo.Answer {
 	var out []repo.Answer
+
 	if len(raw) > 0 {
 		_ = json.Unmarshal(raw, &out)
 	}
+
 	return out
 }
 
 func parseGuests(raw []byte) []string {
 	var out []string
+
 	if len(raw) > 0 {
 		_ = json.Unmarshal(raw, &out)
 	}
+
 	return out
 }

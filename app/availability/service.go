@@ -31,11 +31,13 @@ func (s *Service) List(ctx context.Context, userID int64) (SchedulesResponse, er
 	}
 
 	schedules := make([]Schedule, 0, len(rows))
+
 	for _, row := range rows {
 		schedule, err := toSchedule(row)
 		if err != nil {
 			return SchedulesResponse{}, err
 		}
+
 		schedules = append(schedules, schedule)
 	}
 
@@ -65,11 +67,13 @@ func (s *Service) Create(ctx context.Context, userID int64, req CreateRequest) (
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
+
 	row, err := s.repo.AddSchedule(ctx, schedule, maxSchedules)
 
 	if errors.Is(err, repo.ErrLimit) {
 		return Schedule{}, &app.Err_Conflict
 	}
+
 	if err != nil {
 		return Schedule{}, err
 	}
@@ -84,6 +88,7 @@ func (s *Service) Update(ctx context.Context, userID, id int64, req UpdateReques
 	if !ok || !validName(name) || !app.ValidTimeZone(timeZone) {
 		return Schedule{}, &app.Err_InvalidRequest
 	}
+
 	overrideList, ok := cleanOverrides(req.Overrides)
 	if !ok {
 		return Schedule{}, &app.Err_InvalidRequest
@@ -93,9 +98,11 @@ func (s *Service) Update(ctx context.Context, userID, id int64, req UpdateReques
 	if errors.Is(err, repo.ErrNotFound) {
 		return Schedule{}, &app.Err_NotFound
 	}
+
 	if err != nil {
 		return Schedule{}, err
 	}
+
 	if current.IsDefault && !req.IsDefault {
 		return Schedule{}, &app.Err_Conflict
 	}
@@ -115,10 +122,12 @@ func (s *Service) Update(ctx context.Context, userID, id int64, req UpdateReques
 		Overrides: overrides,
 		UpdatedAt: now,
 	}
+
 	row, err := s.repo.UpdateSchedule(ctx, schedule)
 	if errors.Is(err, repo.ErrNotFound) {
 		return Schedule{}, &app.Err_NotFound
 	}
+
 	if err != nil {
 		return Schedule{}, err
 	}
@@ -127,6 +136,7 @@ func (s *Service) Update(ctx context.Context, userID, id int64, req UpdateReques
 		if err := s.repo.SetDefaultSchedule(ctx, userID, id, now); err != nil {
 			return Schedule{}, err
 		}
+
 		row.IsDefault = true
 	}
 
@@ -138,6 +148,7 @@ func (s *Service) SetDefault(ctx context.Context, userID, id int64) (SchedulesRe
 	if errors.Is(err, repo.ErrNotFound) {
 		return SchedulesResponse{}, &app.Err_NotFound
 	}
+
 	if err != nil {
 		return SchedulesResponse{}, err
 	}
@@ -150,6 +161,7 @@ func (s *Service) Duplicate(ctx context.Context, userID, id int64) (Schedule, er
 	if errors.Is(err, repo.ErrNotFound) {
 		return Schedule{}, &app.Err_NotFound
 	}
+
 	if err != nil {
 		return Schedule{}, err
 	}
@@ -164,10 +176,12 @@ func (s *Service) Duplicate(ctx context.Context, userID, id int64) (Schedule, er
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
+
 	row, err := s.repo.AddSchedule(ctx, schedule, maxSchedules)
 	if errors.Is(err, repo.ErrLimit) {
 		return Schedule{}, &app.Err_Conflict
 	}
+
 	if err != nil {
 		return Schedule{}, err
 	}
@@ -180,9 +194,11 @@ func (s *Service) Delete(ctx context.Context, userID, id int64) error {
 	if errors.Is(err, repo.ErrNotFound) {
 		return &app.Err_NotFound
 	}
+
 	if err != nil {
 		return err
 	}
+
 	if current.IsDefault {
 		return &app.Err_Conflict
 	}
@@ -191,6 +207,7 @@ func (s *Service) Delete(ctx context.Context, userID, id int64) error {
 	if errors.Is(err, repo.ErrNotFound) {
 		return &app.Err_Conflict
 	}
+
 	return err
 }
 
@@ -202,22 +219,27 @@ func cleanRanges(ranges []repo.TimeRange) ([]repo.TimeRange, bool) {
 	if len(ranges) > maxRangesPerDay {
 		return nil, false
 	}
+
 	out := slices.Clone(ranges)
 	if out == nil {
 		out = []repo.TimeRange{}
 	}
+
 	for _, r := range out {
 		if r.Start < 0 || r.End > dayMinutes || r.Start >= r.End ||
 			r.Start%minuteGranularity != 0 || r.End%minuteGranularity != 0 {
 			return nil, false
 		}
 	}
+
 	slices.SortFunc(out, func(a, b repo.TimeRange) int { return cmp.Compare(a.Start, b.Start) })
+
 	for i := 1; i < len(out); i++ {
 		if out[i].Start < out[i-1].End {
 			return nil, false
 		}
 	}
+
 	return out, true
 }
 
@@ -225,14 +247,18 @@ func cleanWeekly(weekly [][]repo.TimeRange) ([][]repo.TimeRange, bool) {
 	if len(weekly) != daysInWeek {
 		return nil, false
 	}
+
 	out := make([][]repo.TimeRange, 0, daysInWeek)
+
 	for _, day := range weekly {
 		ranges, ok := cleanRanges(day)
 		if !ok {
 			return nil, false
 		}
+
 		out = append(out, ranges)
 	}
+
 	return out, true
 }
 
@@ -240,19 +266,24 @@ func cleanOverrides(overrides []repo.DateOverride) ([]repo.DateOverride, bool) {
 	if len(overrides) > maxOverrides {
 		return nil, false
 	}
+
 	seen := make(map[string]bool, len(overrides))
 	out := make([]repo.DateOverride, 0, len(overrides))
+
 	for _, o := range overrides {
 		if _, err := time.Parse(overrideDate, o.Date); err != nil || seen[o.Date] {
 			return nil, false
 		}
+
 		seen[o.Date] = true
 		ranges, ok := cleanRanges(o.Ranges)
 		if !ok {
 			return nil, false
 		}
+
 		out = append(out, repo.DateOverride{Date: o.Date, Ranges: ranges})
 	}
+
 	slices.SortFunc(out, func(a, b repo.DateOverride) int { return cmp.Compare(a.Date, b.Date) })
 	return out, true
 }
@@ -265,6 +296,7 @@ func workWeek() [][]repo.TimeRange {
 			week[d] = []repo.TimeRange{{Start: defaultStart, End: defaultEnd}}
 		}
 	}
+
 	return week
 }
 
@@ -273,22 +305,27 @@ func encode(weekly [][]repo.TimeRange, overrides []repo.DateOverride) ([]byte, [
 	if err != nil {
 		return nil, nil, err
 	}
+
 	o, err := json.Marshal(overrides)
 	if err != nil {
 		return nil, nil, err
 	}
+
 	return w, o, nil
 }
 
 func toSchedule(row repo.TblSchedule) (Schedule, error) {
 	var weekly [][]repo.TimeRange
+
 	if err := json.Unmarshal(row.Weekly, &weekly); err != nil {
 		return Schedule{}, err
 	}
+
 	overrides := []repo.DateOverride{}
 	if err := json.Unmarshal(row.Overrides, &overrides); err != nil {
 		return Schedule{}, err
 	}
+
 	return Schedule{
 		ID:        strconv.FormatInt(row.ID, 10),
 		Name:      row.Name,

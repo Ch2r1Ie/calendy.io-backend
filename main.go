@@ -128,6 +128,7 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 
 	{
 		integrationHandler := integration.NewHandler(integrationService, cfg.Auth.CookieSecure)
+
 		e.GET("/api/integration", integrationHandler.List, requireAuth)
 		e.POST("/api/integration/:provider/start", integrationHandler.Start, middleware.BodyLimit("1K"), requireAuth)
 		e.GET("/api/integration/:provider/callback", integrationHandler.Callback)
@@ -142,6 +143,7 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 	{
 		eventTypeService := event_type.NewService(repository, timer, integrationService, integrationService)
 		eventTypeHandler := event_type.NewHandler(eventTypeService)
+
 		e.GET("/api/event-type", eventTypeHandler.List, requireAuth)
 		e.POST("/api/event-type", eventTypeHandler.Create, middleware.BodyLimit("8K"), requireAuth)
 		e.POST("/api/event-type/:id/update", eventTypeHandler.Update, middleware.BodyLimit("8K"), requireAuth)
@@ -153,6 +155,7 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 	{
 		availabilityService := availability.NewService(repository, timer)
 		availabilityHandler := availability.NewHandler(availabilityService)
+
 		e.GET("/api/schedule", availabilityHandler.List, requireAuth)
 		e.POST("/api/schedule", availabilityHandler.Create, middleware.BodyLimit("1K"), requireAuth)
 		e.POST("/api/schedule/:id", availabilityHandler.Update, middleware.BodyLimit("64K"), requireAuth)
@@ -164,6 +167,7 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 	{
 		timeOffService := timeoff.NewService(repository, timer)
 		timeOffHandler := timeoff.NewHandler(timeOffService)
+
 		e.GET("/api/time-off", timeOffHandler.List, requireAuth)
 		e.POST("/api/time-off", timeOffHandler.Create, middleware.BodyLimit("4K"), requireAuth)
 		e.POST("/api/time-off/holidays", timeOffHandler.SetHolidays, middleware.BodyLimit("128K"), requireAuth)
@@ -175,6 +179,7 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 
 	{
 		calendarHandler := calendar.NewHandler(calendarService)
+
 		e.GET("/api/calendar", calendarHandler.List, requireAuth)
 		e.GET("/api/calendar/busy", calendarHandler.Busy, requireAuth)
 		e.POST("/api/calendar/:provider/start", calendarHandler.Start, middleware.BodyLimit("1K"), requireAuth)
@@ -187,13 +192,16 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 
 	{
 		var stripeClient stripe.Client
+
 		if integrationProviders["stripe"] != nil {
 			stripeClient = stripe.New(cfg.Integrations.StripeSecretKey, cfg.Integrations.StripeWebhookKey)
 		}
+
 		payments := booking.Payments{Accounts: integrationService, Gateway: stripeClient, FrontendURL: cfg.Auth.FrontendURL}
 		busy := []booking.BusyFunc{repository.TimeOffSpans, calendarService.Busy}
 		bookingService := booking.NewService(repository, repository, repository, bookingNotifier, calendarService, integrationService, payments, busy, timer)
 		bookingHandler := booking.NewHandler(bookingService)
+
 		e.GET("/api/booking", bookingHandler.List, requireAuth)
 		e.GET("/api/booking/range", bookingHandler.Range, requireAuth)
 		e.POST("/api/booking/:id/cancel", bookingHandler.Cancel, middleware.BodyLimit("4K"), requireAuth)
@@ -212,6 +220,7 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 		profilePhotoStorage := storage.New(cfg.Supabase.URL, cfg.Supabase.ServiceRoleKey)
 		userService := user.NewService(repository, repository, supabase, profilePhotoStorage, timer)
 		userHandler := user.NewHandler(userService)
+
 		e.POST("/api/me/onboarding", userHandler.CompleteOnboarding, middleware.BodyLimit("1K"), requireAuth)
 		e.GET("/api/me/profile", userHandler.Profile, requireAuth)
 		e.POST("/api/me/profile/photo", userHandler.SavePhoto, middleware.BodyLimit("2M"), requireAuth)
@@ -233,14 +242,20 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 
 func newCalendarClients(cfg config.Config, now func() time.Time) map[string]calendarapi.Client {
 	clients := map[string]calendarapi.Client{}
+
 	if cfg.Calendar.GoogleEnabled {
-		clients[calendar.Google] = google_calendar.New(cfg.Google.ClientID, cfg.Google.ClientSecret, cfg.Calendar.GoogleRedirectURL, now)
+		clients[calendar.Google] =
+			google_calendar.New(cfg.Google.ClientID,
+				cfg.Google.ClientSecret, cfg.Calendar.GoogleRedirectURL, now)
 	}
 
 	if len(cfg.Calendar.TokenKey) == 32 {
-		if cfg.Calendar.OutlookClientID != "" && cfg.Calendar.OutlookClientSecret != "" && cfg.Calendar.OutlookRedirectURL != "" {
+		if cfg.Calendar.OutlookClientID != "" &&
+			cfg.Calendar.OutlookClientSecret != "" &&
+			cfg.Calendar.OutlookRedirectURL != "" {
 			clients[calendar.Outlook] = microsoft_calendar.New(cfg.Calendar.OutlookClientID, cfg.Calendar.OutlookClientSecret, cfg.Calendar.OutlookRedirectURL)
 		}
+
 		clients[calendar.Apple] = apple_calendar.New(now)
 	}
 
@@ -269,6 +284,7 @@ func handlerTimeoutMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 		ctx, cancel := context.WithTimeout(c.Request().Context(), handlerTimeout)
 		defer cancel()
 		c.SetRequest(c.Request().WithContext(ctx))
+
 		return next(c)
 	}
 }
@@ -278,25 +294,30 @@ func securityHeaders(next echo.HandlerFunc) echo.HandlerFunc {
 		c.Response().Header().Set("X-Frame-Options", "DENY")
 		c.Response().Header().Set("Referrer-Policy", "strict-origin")
 		c.Response().Header().Set("X-Content-Type-Options", "nosniff")
+
 		return next(c)
 	}
 }
 
 func allowedOrigins(cfg config.Config) []string {
 	origins := make([]string, 0, len(cfg.AccessControl.AllowOrigin))
+
 	for _, origin := range cfg.AccessControl.AllowOrigin {
 		origins = append(origins, strings.TrimSpace(origin))
 	}
+
 	return origins
 }
 
 func crossOriginProtection(cfg config.Config, next http.Handler) http.Handler {
 	p := http.NewCrossOriginProtection()
+
 	for _, origin := range allowedOrigins(cfg) {
 		if err := p.AddTrustedOrigin(origin); err != nil {
 			log.Fatalf("ACCESS_CONTROL_ALLOW_ORIGIN: %v", err)
 		}
 	}
+
 	p.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
@@ -324,6 +345,7 @@ func corsMiddleware(cfg config.Config) echo.MiddlewareFunc {
 		AllowHeaders:     corsHeaders,
 		AllowCredentials: true,
 	}
+
 	return middleware.CORSWithConfig(corsConfig)
 }
 
@@ -338,6 +360,7 @@ func gracefully(e *echo.Echo) {
 	ctx, cancel := context.WithTimeout(context.Background(), d)
 
 	defer cancel()
+
 	if err := e.Shutdown(ctx); err != nil {
 		slog.Info("HTTP server Shutdown: " + err.Error())
 	}

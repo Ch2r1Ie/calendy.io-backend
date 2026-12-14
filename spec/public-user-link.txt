@@ -24,7 +24,7 @@ FLOW
        |
        v
   data: {host: {...as in public-user-profile.txt},
-         link: {id (string), title, slug, description, durationMinutes, location (first
+         link: {id (string), title, slug, description, durationMinutes, durationOptions ([] or the lengths a guest can pick), location (first
                 available option), locationAddress, locationOptions: [platform types],
                 price: {amountCents, currency} | null,
                 seats: {perSlot, showAvailability} | null,

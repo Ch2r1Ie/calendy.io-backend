@@ -22,13 +22,16 @@ func (s *Service) VideoReady(ctx context.Context, userID int64, provider string)
 	if !isMeetingProvider(provider) || !s.configured(provider) {
 		return false, nil
 	}
+
 	row, err := s.repo.IntegrationConnection(ctx, userID, provider)
 	if errors.Is(err, repo.ErrNotFound) {
 		return false, nil
 	}
+
 	if err != nil {
 		return false, err
 	}
+
 	return row.Status == statusConnected, nil
 }
 
@@ -37,35 +40,45 @@ func (s *Service) meetingToken(ctx context.Context, userID int64, provider strin
 	if !ok {
 		return nil, integrations.Grant{}, &app.Err_NotFound
 	}
+
 	row, err := s.repo.IntegrationConnection(ctx, userID, provider)
 	if err != nil {
 		return nil, integrations.Grant{}, mapError(err)
 	}
+
 	if row.Status != statusConnected {
 		return nil, integrations.Grant{}, &app.Err_Conflict
 	}
+
 	raw, err := app.Decrypt(s.tokenKey, row.CredentialsEnc)
 	if err != nil {
 		return nil, integrations.Grant{}, err
 	}
+
 	var grant integrations.Grant
+
 	if json.Unmarshal(raw, &grant) != nil {
 		return nil, integrations.Grant{}, &app.Err_Technical
 	}
+
 	if grant.AccessToken != "" && !grant.Expiry.IsZero() && s.now().Add(time.Minute).Before(grant.Expiry) {
 		return client, grant, nil
 	}
+
 	grant, err = client.Refresh(ctx, grant)
 	if err != nil {
 		return nil, integrations.Grant{}, mapError(err)
 	}
+
 	encrypted, err := s.seal(grant)
 	if err != nil {
 		return nil, integrations.Grant{}, err
 	}
+
 	if err := s.repo.UpdateIntegrationCredentials(ctx, userID, provider, encrypted, s.now().UTC()); err != nil {
 		return nil, integrations.Grant{}, mapError(err)
 	}
+
 	return client, grant, nil
 }
 
@@ -73,6 +86,7 @@ func (s *Service) CreateMeeting(ctx context.Context, bookingID, userID int64, pr
 	if !isMeetingProvider(provider) {
 		return "", &app.Err_InvalidRequest
 	}
+
 	lock := meetingLock(userID)
 	lock.Lock()
 	defer lock.Unlock()
@@ -82,17 +96,20 @@ func (s *Service) CreateMeeting(ctx context.Context, bookingID, userID int64, pr
 	if err != nil {
 		return "", err
 	}
+
 	meeting := integrations.Meeting{Title: title, Start: start, End: end, Notes: notes}
 	created, err := client.CreateMeeting(ctx, grant.AccessToken, meeting)
 	if err != nil {
 		return "", mapError(err)
 	}
+
 	record := repo.IntegrationMeeting{BookingID: bookingID, UserID: userID, Provider: provider, MeetingID: created.ID}
 	err = s.repo.AddIntegrationMeeting(ctx, record)
 	if err != nil {
 		_ = client.DeleteMeeting(ctx, grant.AccessToken, created.ID)
 		return "", mapError(err)
 	}
+
 	return created.URL, nil
 }
 
@@ -101,7 +118,9 @@ func (s *Service) RemoveMeetings(ctx context.Context, bookingID int64) error {
 	if err != nil {
 		return err
 	}
+
 	var failed bool
+
 	for _, row := range rows {
 		lock := meetingLock(row.UserID)
 		lock.Lock()
@@ -109,16 +128,21 @@ func (s *Service) RemoveMeetings(ctx context.Context, bookingID int64) error {
 		if e == nil {
 			e = c.DeleteMeeting(ctx, grant.AccessToken, row.MeetingID)
 		}
+
 		if e == nil {
 			e = s.repo.DeleteIntegrationMeeting(ctx, bookingID, row.Provider)
 		}
+
 		lock.Unlock()
+
 		if e != nil && !errors.Is(e, repo.ErrNotFound) && !errors.Is(e, &app.Err_NotFound) {
 			failed = true
 		}
 	}
+
 	if failed {
 		return &app.Err_Technical
 	}
+
 	return nil
 }

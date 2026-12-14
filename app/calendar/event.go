@@ -22,9 +22,11 @@ func (s *Service) addEvent(ctx context.Context, p provider, userID int64, ev app
 	if errors.Is(err, repo.ErrNotFound) {
 		return EventRef{}, &app.Err_NotFound
 	}
+
 	if err != nil {
 		return EventRef{}, err
 	}
+
 	if conn.Status != repo.CalendarStatusOK {
 		return EventRef{}, &app.Err_CalendarAuth
 	}
@@ -35,12 +37,14 @@ func (s *Service) addEvent(ctx context.Context, p provider, userID int64, ev app
 	}
 
 	calendarID := ""
+
 	for _, cal := range cals {
 		if cal.IsDestination {
 			calendarID = cal.CalendarID
 			break
 		}
 	}
+
 	if calendarID == "" {
 		return EventRef{}, &app.Err_NotFound
 	}
@@ -49,6 +53,7 @@ func (s *Service) addEvent(ctx context.Context, p provider, userID int64, ev app
 	defer cancel()
 
 	apiEvent := toAPIEvent(ev)
+
 	if ev.Meet {
 		apiEvent.MeetRequestID = app.RandomToken(meetRequestBytes)
 	}
@@ -59,9 +64,11 @@ func (s *Service) addEvent(ctx context.Context, p provider, userID int64, ev app
 		created = c
 		return err
 	})
+
 	if err != nil {
 		return EventRef{}, s.providerError(ctx, conn, err, "add event")
 	}
+
 	if created.ID == "" || len(created.ID) > maxEventIDBytes {
 		return EventRef{}, &app.Err_Technical
 	}
@@ -79,6 +86,7 @@ func (s *Service) removeEvent(ctx context.Context, userID int64, ref EventRef) e
 	if ref.CalendarID == "" || ref.EventID == "" {
 		return &app.Err_InvalidRequest
 	}
+
 	p, ok := s.provider(ref.Provider)
 	if !ok {
 		return &app.Err_NotFound
@@ -88,9 +96,11 @@ func (s *Service) removeEvent(ctx context.Context, userID int64, ref EventRef) e
 	if errors.Is(err, repo.ErrNotFound) {
 		return &app.Err_NotFound
 	}
+
 	if err != nil {
 		return err
 	}
+
 	if conn.Status != repo.CalendarStatusOK {
 		return &app.Err_CalendarAuth
 	}
@@ -101,9 +111,11 @@ func (s *Service) removeEvent(ctx context.Context, userID int64, ref EventRef) e
 	err = s.withToken(cctx, p, conn, func(token string) error {
 		return p.client.DeleteEvent(cctx, token, ref.CalendarID, ref.EventID)
 	})
+
 	if errors.Is(err, calendarapi.ErrNotFound) {
 		err = nil
 	}
+
 	if err != nil {
 		return s.providerError(ctx, conn, err, "remove event")
 	}
@@ -120,8 +132,10 @@ func (s *Service) AddBookingEvents(ctx context.Context, bookingID int64, hostUse
 
 	meetURL := ""
 	failed, tried := 0, 0
+
 	for _, p := range s.providers {
 		done := make(map[int64]bool, len(existing))
+
 		for _, e := range existing {
 			if e.Provider == p.id {
 				done[e.UserID] = true
@@ -132,6 +146,7 @@ func (s *Service) AddBookingEvents(ctx context.Context, bookingID int64, hostUse
 			if done[userID] {
 				continue
 			}
+
 			done[userID] = true
 			tried++
 
@@ -139,6 +154,7 @@ func (s *Service) AddBookingEvents(ctx context.Context, bookingID int64, hostUse
 			if isNoCalendar(err) {
 				continue
 			}
+
 			if err != nil {
 				failed++
 				continue
@@ -152,11 +168,13 @@ func (s *Service) AddBookingEvents(ctx context.Context, bookingID int64, hostUse
 				EventID:    ref.EventID,
 				CreatedAt:  s.now().UTC(),
 			}
+
 			if err := s.repo.AddBookingCalendarEvent(ctx, event); err != nil {
 				failed++
 				_ = s.removeEvent(ctx, userID, ref)
 				continue
 			}
+
 			if ref.MeetURL != "" && meetURL == "" {
 				meetURL = ref.MeetURL
 				ev.Meet = false
@@ -168,6 +186,7 @@ func (s *Service) AddBookingEvents(ctx context.Context, bookingID int64, hostUse
 	if failed > 0 {
 		return meetURL, fmt.Errorf("calendar: add booking events failed for %d of %d hosts", failed, tried)
 	}
+
 	return meetURL, nil
 }
 
@@ -178,6 +197,7 @@ func (s *Service) RemoveBookingEvents(ctx context.Context, bookingID int64) erro
 	}
 
 	failed := 0
+
 	for _, row := range rows {
 		ref := EventRef{Provider: row.Provider, CalendarID: row.CalendarID, EventID: row.EventID}
 		err := s.removeEvent(ctx, row.UserID, ref)
@@ -185,6 +205,7 @@ func (s *Service) RemoveBookingEvents(ctx context.Context, bookingID int64) erro
 			failed++
 			continue
 		}
+
 		if err := s.repo.DeleteBookingCalendarEvent(ctx, row.BookingID, row.UserID, row.Provider); err != nil && !errors.Is(err, repo.ErrNotFound) {
 			failed++
 		}
@@ -193,6 +214,7 @@ func (s *Service) RemoveBookingEvents(ctx context.Context, bookingID int64) erro
 	if failed > 0 {
 		return fmt.Errorf("calendar: remove booking events failed for %d of %d events", failed, len(rows))
 	}
+
 	return nil
 }
 
@@ -201,6 +223,7 @@ func toAPIEvent(ev app.CalendarEvent) calendarapi.Event {
 	if _, ok := app.LoadTimeZone(tz); !ok {
 		tz = "UTC"
 	}
+
 	return calendarapi.Event{
 		Title:         strings.TrimSpace(app.LimitRunes(ev.Title, maxEventTitleRunes)),
 		Description:   strings.TrimSpace(app.LimitRunes(ev.Description, maxEventDescriptionRunes)),

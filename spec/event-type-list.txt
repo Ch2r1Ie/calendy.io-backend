@@ -23,12 +23,15 @@ FLOW
   data: {"eventTypes": [EventType, ...]}   an empty list is [], never null
 
   EventType:
-  {"id": "1", "title": "Quick chat", "slug": "quick-chat", "description": "", "durationMinutes": 30,
+  {"id": "1", "title": "Quick chat", "slug": "quick-chat", "description": "", "durationMinutes": 30, "durationOptions": [],
    "hidden": false, "kind": "personal", "timeZone": "Asia/Bangkok",
    "location": "google-meet", "locationUrl": "", "locationAddress": "",
    "locationOptions": [{"type": "google-meet"}],
    "payment": null, "seats": null,
    "questions": [{"id": "name", "type": "name", "label": "Your name", "required": true, "hidden": false}, ...]}
+
+  durationOptions is the sorted list of lengths a guest can pick from, [] for a fixed-length
+  link (event-type-create.txt).
 
   id is the database id as a string. kind is personal | template
   template. location is google-meet | zoom | microsoft-teams | phone | in-person |

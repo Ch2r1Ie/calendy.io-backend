@@ -2,7 +2,6 @@ package timeoff
 
 import (
 	"net/http"
-	"strconv"
 
 	"github.com/labstack/echo/v4"
 
@@ -35,6 +34,7 @@ func (h *Handler) Create(c echo.Context) error {
 	userID := middleware.UserID(c)
 
 	var req EntryRequest
+
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
@@ -51,12 +51,13 @@ func (h *Handler) Update(c echo.Context) error {
 	ctx := c.Request().Context()
 	userID := middleware.UserID(c)
 
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
-	if err != nil {
+	id, ok := app.IDParam(c, "id")
+	if !ok {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
 
 	var req EntryRequest
+
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
@@ -73,8 +74,8 @@ func (h *Handler) Delete(c echo.Context) error {
 	ctx := c.Request().Context()
 	userID := middleware.UserID(c)
 
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
-	if err != nil {
+	id, ok := app.IDParam(c, "id")
+	if !ok {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
 
@@ -90,6 +91,7 @@ func (h *Handler) SetHolidays(c echo.Context) error {
 	userID := middleware.UserID(c)
 
 	var req HolidaysRequest
+
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}

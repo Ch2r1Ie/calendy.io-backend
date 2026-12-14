@@ -17,6 +17,7 @@ func ExchangeError(provider string, err error) error {
 	if errors.Is(err, httpx.ErrRejected) {
 		return ErrRejected
 	}
+
 	return fmt.Errorf("%s: token exchange: %w", provider, err)
 }
 
@@ -24,5 +25,6 @@ func RefreshError(provider string, err error) error {
 	if errors.Is(err, httpx.ErrUnauthorized) {
 		return ErrUnauthorized
 	}
+
 	return fmt.Errorf("%s: refresh: %w", provider, err)
 }

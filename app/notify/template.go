@@ -18,6 +18,7 @@ func guestConfirmed(nt notice, ics email.Attachment) email.Message {
 	when := whenIn(nt, nt.guest.zone)
 	intro := "Your booking is confirmed."
 	rows := detailRows(nt, nt.guest.zone)
+
 	return message(nt.guest.email, "Confirmed: "+nt.title+" on "+when, intro, rows,
 		"Need to make a change? Manage or cancel your booking:", nt.manageURL, ics)
 }
@@ -32,6 +33,7 @@ func hostBooked(nt notice, host person, ics email.Attachment) email.Message {
 	when := whenIn(nt, host.zone)
 	intro := nt.guest.name + " booked " + nt.title + " with you."
 	rows := append(detailRows(nt, host.zone), row{"Guest", nt.guest.name + " <" + nt.guest.email + ">"}, row{"Guest's time zone", nt.guest.zone})
+
 	return message(host.email, "New booking: "+nt.title+" with "+nt.guest.name+" on "+when, intro, rows, "", "", ics)
 }
 
@@ -40,6 +42,7 @@ func guestCanceled(nt notice, ics email.Attachment) email.Message {
 	intro := "Your booking was canceled by the host."
 	rows := detailRows(nt, nt.guest.zone)
 	rows = append(rows, row{"Reason", orNone(nt.reason)})
+
 	return message(nt.guest.email, "Canceled: "+nt.title+" on "+when, intro, rows, "", "", ics)
 }
 
@@ -47,6 +50,7 @@ func hostCanceled(nt notice, host person, ics email.Attachment) email.Message {
 	when := whenIn(nt, host.zone)
 	intro := nt.guest.name + " canceled " + nt.title + "."
 	rows := append(detailRows(nt, host.zone), row{"Guest", nt.guest.name + " <" + nt.guest.email + ">"}, row{"Reason", orNone(nt.reason)})
+
 	return message(host.email, "Canceled by guest: "+nt.title+" on "+when, intro, rows, "", "", ics)
 }
 
@@ -59,41 +63,52 @@ func detailRows(nt notice, zone string) []row {
 		{"Duration", duration(nt.end.Sub(nt.start))},
 		{"Hosts", hostNames(nt.hosts)},
 	}
+
 	if nt.where != "" {
 		rows = append(rows, row{"Where", nt.where})
 	}
+
 	if len(nt.guests) > 0 {
 		rows = append(rows, row{"Other guests", strings.Join(nt.guests, ", ")})
 	}
+
 	if nt.guest.phone != "" {
 		rows = append(rows, row{"Guest phone", nt.guest.phone})
 	}
+
 	for _, a := range nt.answers {
 		rows = append(rows, row{a.Label, a.Value})
 	}
+
 	if nt.notes != "" {
 		rows = append(rows, row{"Notes", nt.notes})
 	}
+
 	return rows
 }
 
 func message(to, subject, intro string, rows []row, linkText, link string, ics email.Attachment) email.Message {
 	var text strings.Builder
 	text.WriteString(intro + "\n\n")
+
 	for _, r := range rows {
 		text.WriteString(r.label + ": " + r.value + "\n")
 	}
+
 	if link != "" {
 		text.WriteString("\n" + linkText + "\n" + link + "\n")
 	}
+
 	text.WriteString("\nA calendar file is attached.\n\n- " + productName + "\n")
 
 	var h strings.Builder
 	h.WriteString(`<!DOCTYPE html><html><body style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1c1c1c;line-height:1.5">`)
 	h.WriteString(`<p style="font-size:16px">` + html.EscapeString(intro) + `</p>`)
 	h.WriteString(`<table cellpadding="6" style="border-collapse:collapse;font-size:14px">`)
+
 	for _, r := range rows {
 		value := html.EscapeString(r.value)
+
 		if r.label == "Where" {
 			for _, label := range linkedLabels {
 				prefix := label + ": https://"
@@ -104,13 +119,17 @@ func message(to, subject, intro string, rows []row, linkText, link string, ics e
 				}
 			}
 		}
+
 		h.WriteString(`<tr><td style="color:#707070;vertical-align:top;white-space:nowrap">` + html.EscapeString(r.label) +
 			`</td><td style="white-space:pre-wrap">` + value + `</td></tr>`)
 	}
+
 	h.WriteString(`</table>`)
+
 	if link != "" {
 		h.WriteString(`<p style="font-size:14px">` + html.EscapeString(linkText) + `<br><a href="` + html.EscapeString(link) + `">Manage or cancel booking</a></p>`)
 	}
+
 	h.WriteString(`<p style="font-size:12px;color:#707070">A calendar file is attached. Sent by ` + productName + `.</p></body></html>`)
 
 	return email.Message{
@@ -134,6 +153,7 @@ func location(zone string) (*time.Location, string) {
 			return loc, zone
 		}
 	}
+
 	return time.UTC, defaultZone
 }
 
@@ -141,12 +161,15 @@ func duration(d time.Duration) string {
 	total := int(d.Minutes())
 	h, m := total/60, total%60
 	var parts []string
+
 	if h > 0 {
 		parts = append(parts, plural(h, "hour"))
 	}
+
 	if m > 0 || h == 0 {
 		parts = append(parts, plural(m, "minute"))
 	}
+
 	return strings.Join(parts, " ")
 }
 
@@ -154,14 +177,17 @@ func plural(n int, unit string) string {
 	if n == 1 {
 		return "1 " + unit
 	}
+
 	return strconv.Itoa(n) + " " + unit + "s"
 }
 
 func hostNames(hosts []person) string {
 	names := make([]string, 0, len(hosts))
+
 	for _, h := range hosts {
 		names = append(names, h.name)
 	}
+
 	return strings.Join(names, ", ")
 }
 
@@ -169,6 +195,7 @@ func orNone(s string) string {
 	if s == "" {
 		return "No reason given"
 	}
+
 	return s
 }
 

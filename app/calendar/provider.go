@@ -26,6 +26,7 @@ func specFor(id string) (provider, bool) {
 			return p, true
 		}
 	}
+
 	return provider{}, false
 }
 
@@ -37,5 +38,6 @@ func (s *Service) provider(id string) (provider, bool) {
 			return p, true
 		}
 	}
+
 	return provider{}, false
 }

@@ -89,6 +89,7 @@ func (v BookingView) JoinURL() string {
 	if v.Booking.MeetingURL != "" {
 		return v.Booking.MeetingURL
 	}
+
 	return v.LocationURL
 }
 

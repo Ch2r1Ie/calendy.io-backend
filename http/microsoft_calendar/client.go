@@ -42,17 +42,21 @@ func (c *client) Exchange(ctx context.Context, code, verifier string) (calendara
 	if err != nil {
 		return calendarapi.Grant{}, calendarapi.ExchangeError("microsoft calendar", err)
 	}
+
 	if tok.RefreshToken == "" {
 		return calendarapi.Grant{}, calendarapi.ErrRejected
 	}
 
 	var me graphMe
+
 	if err := c.do(ctx, http.MethodGet, graphURL+"/me?$select=id,mail,userPrincipalName", tok.AccessToken, nil, &me); err != nil {
 		return calendarapi.Grant{}, err
 	}
+
 	if me.Mail == "" {
 		me.Mail = me.Principal
 	}
+
 	if me.ID == "" || me.Mail == "" {
 		return calendarapi.Grant{}, calendarapi.ErrRejected
 	}
@@ -61,6 +65,7 @@ func (c *client) Exchange(ctx context.Context, code, verifier string) (calendara
 	if !strings.Contains(strings.ToLower(granted), scopeCalendars) {
 		return calendarapi.Grant{}, calendarapi.ErrRejected
 	}
+
 	return calendarapi.Grant{Subject: me.ID, Email: me.Mail, AccessToken: tok.AccessToken, RefreshToken: tok.RefreshToken, Expiry: tok.Expiry, Scopes: scopes}, nil
 }
 
@@ -69,6 +74,7 @@ func (c *client) Refresh(ctx context.Context, refresh string) (calendarapi.Token
 	if err != nil {
 		return calendarapi.Token{}, calendarapi.RefreshError("microsoft calendar", err)
 	}
+
 	return calendarapi.Token{AccessToken: tok.AccessToken, RefreshToken: tok.RefreshToken, Expiry: tok.Expiry}, nil
 }
 
@@ -79,6 +85,7 @@ func (c *client) do(ctx context.Context, method, endpoint, token string, body an
 	if err != nil {
 		return errors.New("microsoft calendar: invalid URL")
 	}
+
 	base, err := url.Parse(graphURL)
 	if err != nil || u.Scheme != base.Scheme || u.Host != base.Host || !strings.HasPrefix(u.Path, base.Path+"/") {
 		return errors.New("microsoft calendar: invalid API endpoint")
@@ -96,57 +103,72 @@ func (c *client) do(ctx context.Context, method, endpoint, token string, body an
 	case status != 0:
 		return fmt.Errorf("microsoft calendar: HTTP %d", status)
 	}
+
 	return fmt.Errorf("microsoft calendar: %w", err)
 }
 
 func (c *client) Calendars(ctx context.Context, token string) ([]calendarapi.Calendar, error) {
 	endpoint := graphURL + "/me/calendars?$select=id,name,canEdit,isDefaultCalendar,hexColor&$top=" + calendarListTop
 	out := []calendarapi.Calendar{}
+
 	for page := 0; endpoint != "" && page < calendarListPages; page++ {
 		var result calendarsPage
+
 		if err := c.do(ctx, http.MethodGet, endpoint, token, nil, &result); err != nil {
 			return nil, err
 		}
+
 		for _, v := range result.Value {
 			out = append(out, calendarapi.Calendar{ID: v.ID, Name: v.Name, Color: v.Color, Primary: v.Default, Writable: v.CanEdit})
 		}
+
 		endpoint = result.Next
 	}
+
 	if endpoint != "" {
 		return nil, errors.New("microsoft calendar: too many pages")
 	}
+
 	return out, nil
 }
 
 func (c *client) FreeBusy(ctx context.Context, token string, ids []string, from, to time.Time) ([]calendarapi.Interval, error) {
 	out := []calendarapi.Interval{}
+
 	for _, id := range ids {
 		params := url.Values{"startDateTime": {from.UTC().Format(time.RFC3339)}, "endDateTime": {to.UTC().Format(time.RFC3339)}, "$select": {"start,end,showAs,isCancelled"}, "$top": {eventsTop}}
 		endpoint := graphURL + "/me/calendars/" + url.PathEscape(id) + "/calendarView?" + params.Encode()
 		for page := 0; endpoint != "" && page < eventPages; page++ {
 			var result eventsPage
+
 			if err := c.do(ctx, http.MethodGet, endpoint, token, nil, &result); err != nil {
 				return nil, err
 			}
+
 			for _, v := range result.Value {
 				if v.Canceled || v.ShowAs == "free" {
 					continue
 				}
+
 				start, errStart := graphTime(v.Start.DateTime)
 				end, errEnd := graphTime(v.End.DateTime)
 				if errStart != nil || errEnd != nil {
 					return nil, errors.New("microsoft calendar: invalid event time")
 				}
+
 				if end.After(start) {
 					out = append(out, calendarapi.Interval{Start: start, End: end})
 				}
 			}
+
 			endpoint = result.Next
 		}
+
 		if endpoint != "" {
 			return nil, errors.New("microsoft calendar: too many event pages")
 		}
 	}
+
 	return out, nil
 }
 
@@ -154,18 +176,22 @@ func graphTime(s string) (time.Time, error) {
 	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
 		return t.UTC(), nil
 	}
+
 	return time.Parse(graphParseTime, s)
 }
 
 func (c *client) InsertEvent(ctx context.Context, token, id string, ev calendarapi.Event) (calendarapi.Created, error) {
 	body := map[string]any{"subject": ev.Title, "body": map[string]string{"contentType": "text", "content": ev.Description}, "start": map[string]string{"dateTime": ev.Start.UTC().Format(graphLocalTime), "timeZone": "UTC"}, "end": map[string]string{"dateTime": ev.End.UTC().Format(graphLocalTime), "timeZone": "UTC"}, "location": map[string]string{"displayName": ev.Location}, "showAs": "busy"}
 	var result graphCreated
+
 	if err := c.do(ctx, http.MethodPost, graphURL+"/me/calendars/"+url.PathEscape(id)+"/events", token, body, &result); err != nil {
 		return calendarapi.Created{}, err
 	}
+
 	if result.ID == "" {
 		return calendarapi.Created{}, errors.New("microsoft calendar: no event id")
 	}
+
 	return calendarapi.Created{ID: result.ID}, nil
 }
 

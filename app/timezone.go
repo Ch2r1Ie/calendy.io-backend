@@ -9,10 +9,12 @@ func LoadTimeZone(tz string) (*time.Location, bool) {
 	if tz == "" || tz == "Local" || utf8.RuneCountInString(tz) > maxTimeZoneRunes {
 		return nil, false
 	}
+
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
 		return nil, false
 	}
+
 	return loc, true
 }
 

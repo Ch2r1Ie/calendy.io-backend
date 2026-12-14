@@ -6,6 +6,7 @@ const (
 	maxSlugRunes    = 64
 	minDuration     = 5
 	maxDuration     = 720
+	maxDurations    = 6
 	maxURLRunes     = 2048
 	maxAddressRunes = 200
 	maxCopyAttempts = 100

@@ -109,6 +109,7 @@ func (r *Repo) FindOrCreateUserByIdentity(ctx context.Context, id Identity, now 
 				CreatedAt: now,
 				UpdatedAt: now,
 			}
+
 			u, err = tx.addUser(ctx, user)
 		}
 
@@ -152,9 +153,11 @@ func (r *Repo) UserIDByIdentity(ctx context.Context, provider, subject string) (
 	err := r.q.QueryRowContext(ctx,
 		"SELECT user_id FROM user_identities WHERE provider = $1 AND subject = $2", provider, subject,
 	).Scan(&id)
+
 	if err != nil {
 		return 0, translate(err)
 	}
+
 	return id, nil
 }
 
@@ -176,26 +179,32 @@ func (r *Repo) userByEmail(ctx context.Context, email string) (TblUser, error) {
 
 func (r *Repo) addUser(ctx context.Context, u TblUser) (TblUser, error) {
 	base := handleBase(u.Email)
+
 	for attempt := 0; attempt < maxHandleAttempts; attempt++ {
 		handle, err := r.freeHandle(ctx, base)
 		if err != nil {
 			return TblUser{}, err
 		}
+
 		if attempt >= sequentialHandleAttempts {
 			handle = withSuffix(base, randomSuffixMin+rand.IntN(randomSuffixSpan))
 		}
+
 		err = r.q.QueryRowContext(ctx,
 			"INSERT INTO users (email, name, picture, handle, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)"+
 				" ON CONFLICT (lower(handle)) DO NOTHING RETURNING id, handle, time_zone, time_format, week_start, socials",
 			u.Email, u.Name, u.Picture, handle, u.CreatedAt, u.UpdatedAt,
 		).Scan(&u.ID, &u.Handle, &u.TimeZone, &u.TimeFormat, &u.WeekStart, &u.Socials)
+
 		if err == nil {
 			return u, nil
 		}
+
 		if !errors.Is(err, sql.ErrNoRows) {
 			return TblUser{}, translate(err)
 		}
 	}
+
 	return TblUser{}, ErrDuplicate
 }
 
@@ -204,11 +213,13 @@ func (r *Repo) freeHandle(ctx context.Context, base string) (string, error) {
 		"SELECT handle FROM users WHERE handle LIKE $1",
 		strings.TrimRight(base[:min(len(base), MaxHandleLength-handleSuffixRoom)], "-")+"%",
 	)
+
 	if err != nil {
 		return "", err
 	}
 
 	taken := map[string]bool{}
+
 	for _, h := range handles {
 		taken[h] = true
 	}
@@ -216,6 +227,7 @@ func (r *Repo) freeHandle(ctx context.Context, base string) (string, error) {
 	if !taken[base] && !HandleIsReserved(base) {
 		return base, nil
 	}
+
 	for n := 2; ; n++ {
 		h := withSuffix(base, n)
 		if !taken[h] && !HandleIsReserved(h) {
@@ -229,29 +241,36 @@ func handleBase(email string) string {
 	if i := strings.LastIndex(local, "@"); i >= 0 {
 		local = local[:i]
 	}
+
 	var b strings.Builder
 	dash := false
+
 	for _, c := range local {
 		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
 			b.WriteRune(c)
 			dash = false
 			continue
 		}
+
 		if !dash {
 			b.WriteByte('-')
 			dash = true
 		}
 	}
+
 	h := strings.Trim(b.String(), "-")
 	if len(h) > MaxHandleLength {
 		h = strings.TrimRight(h[:MaxHandleLength], "-")
 	}
+
 	if h == "" {
 		return handleFallback
 	}
+
 	if len(h) < MinHandleLength {
 		h += "-" + handleFallback
 	}
+
 	return h
 }
 

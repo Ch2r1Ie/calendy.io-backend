@@ -39,26 +39,34 @@ func (r *Repo) AddTimeOff(ctx context.Context, t TblTimeOff, maxEntries int) (Tb
 		if err := tx.lockUser(ctx, t.UserID); err != nil {
 			return err
 		}
+
 		var count int
+
 		if err := tx.q.QueryRowContext(ctx, "SELECT count(*) FROM time_off WHERE user_id = $1", t.UserID).Scan(&count); err != nil {
 			return err
 		}
+
 		if count >= maxEntries {
 			return ErrTimeOffLimit
 		}
+
 		if err := tx.checkTimeOffOverlap(ctx, t, 0); err != nil {
 			return err
 		}
+
 		var err error
 		out, err = queryOne(ctx, tx.q, scanTimeOff,
 			"INSERT INTO time_off (user_id, start_date, end_date, time_zone, reason, note, created_at, updated_at) VALUES ($1, $2::date, $3::date, $4, $5, $6, $7, $8) RETURNING "+timeOffColumns,
 			t.UserID, t.StartDate, t.EndDate, t.TimeZone, t.Reason, t.Note, t.CreatedAt, t.UpdatedAt,
 		)
+
 		return err
 	})
+
 	if err != nil {
 		return TblTimeOff{}, translate(err)
 	}
+
 	return out, nil
 }
 
@@ -68,6 +76,7 @@ func (r *Repo) UpdateTimeOff(ctx context.Context, t TblTimeOff) (TblTimeOff, err
 		if err := tx.lockUser(ctx, t.UserID); err != nil {
 			return err
 		}
+
 		var exists bool
 		if err := tx.q.QueryRowContext(ctx,
 			"SELECT EXISTS (SELECT 1 FROM time_off WHERE id = $1 AND user_id = $2)",
@@ -75,22 +84,28 @@ func (r *Repo) UpdateTimeOff(ctx context.Context, t TblTimeOff) (TblTimeOff, err
 		).Scan(&exists); err != nil {
 			return err
 		}
+
 		if !exists {
 			return ErrNotFound
 		}
+
 		if err := tx.checkTimeOffOverlap(ctx, t, t.ID); err != nil {
 			return err
 		}
+
 		var err error
 		out, err = queryOne(ctx, tx.q, scanTimeOff,
 			"UPDATE time_off SET start_date = $1::date, end_date = $2::date, time_zone = $3, reason = $4, note = $5, updated_at = $6 WHERE id = $7 AND user_id = $8 RETURNING "+timeOffColumns,
 			t.StartDate, t.EndDate, t.TimeZone, t.Reason, t.Note, t.UpdatedAt, t.ID, t.UserID,
 		)
+
 		return err
 	})
+
 	if err != nil {
 		return TblTimeOff{}, translate(err)
 	}
+
 	return out, nil
 }
 
@@ -120,12 +135,14 @@ func (r *Repo) ReplaceTimeOffHolidays(ctx context.Context, userID int64, country
 		if err := tx.lockUser(ctx, userID); err != nil {
 			return err
 		}
+
 		if _, err := tx.q.ExecContext(ctx,
 			"DELETE FROM time_off_holidays WHERE user_id = $1 AND country = $2",
 			userID, country,
 		); err != nil {
 			return err
 		}
+
 		for _, h := range holidays {
 			if _, err := tx.q.ExecContext(ctx,
 				"INSERT INTO time_off_holidays (user_id, country, holiday_date, name, time_zone, created_at) VALUES ($1, $2, $3::date, $4, $5, $6)",
@@ -134,16 +151,21 @@ func (r *Repo) ReplaceTimeOffHolidays(ctx context.Context, userID int64, country
 				return err
 			}
 		}
+
 		var count int
+
 		if err := tx.q.QueryRowContext(ctx, "SELECT count(*) FROM time_off_holidays WHERE user_id = $1", userID).Scan(&count); err != nil {
 			return err
 		}
+
 		if count > maxRows {
 			return ErrTimeOffLimit
 		}
+
 		if !pick {
 			return nil
 		}
+
 		_, err := tx.q.ExecContext(ctx,
 			"INSERT INTO time_off_settings (user_id, holiday_country, updated_at) VALUES ($1, $2, $3) ON CONFLICT (user_id) DO UPDATE SET holiday_country = EXCLUDED.holiday_country, updated_at = EXCLUDED.updated_at",
 			userID, country, now,
@@ -157,6 +179,7 @@ func (r *Repo) TimeOffSpans(ctx context.Context, userIDs []int64, from, to time.
 	if len(userIDs) == 0 || !to.After(from) {
 		return []Busy{}, nil
 	}
+
 	fromDate := from.UTC().AddDate(0, 0, -2).Format(timeOffDate)
 	toDate := to.UTC().AddDate(0, 0, 2).Format(timeOffDate)
 
@@ -170,42 +193,52 @@ func (r *Repo) TimeOffSpans(ctx context.Context, userIDs []int64, from, to time.
 		  WHERE user_id = ANY($1) AND holiday_date BETWEEN $2::date AND $3::date`,
 		userIDs, fromDate, toDate,
 	)
+
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 
 	out := []Busy{}
 	zones := map[string]*time.Location{}
+
 	for rows.Next() {
 		var (
 			userID     int64
 			start, end string
 			zone       string
 		)
+
 		if err := rows.Scan(&userID, &start, &end, &zone); err != nil {
 			return nil, err
 		}
+
 		loc, ok := zones[zone]
 		if !ok {
 			loc, err = time.LoadLocation(zone)
 			if err != nil {
 				loc = time.UTC
 			}
+
 			zones[zone] = loc
 		}
+
 		startAt, err := localMidnight(start, 0, loc)
 		if err != nil {
 			return nil, err
 		}
+
 		endAt, err := localMidnight(end, 1, loc)
 		if err != nil {
 			return nil, err
 		}
+
 		if startAt.Before(to) && endAt.After(from) {
 			out = append(out, Busy{UserID: userID, StartAt: startAt, EndAt: endAt})
 		}
 	}
+
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -221,6 +254,7 @@ func localMidnight(date string, addDays int, loc *time.Location) (time.Time, err
 	if err != nil {
 		return time.Time{}, err
 	}
+
 	return time.Date(d.Year(), d.Month(), d.Day()+addDays, 0, 0, 0, 0, loc).UTC(), nil
 }
 
@@ -232,9 +266,11 @@ func (r *Repo) checkTimeOffOverlap(ctx context.Context, t TblTimeOff, ignoreID i
 	).Scan(&overlap); err != nil {
 		return err
 	}
+
 	if overlap {
 		return ErrTimeOffOverlap
 	}
+
 	return nil
 }
 

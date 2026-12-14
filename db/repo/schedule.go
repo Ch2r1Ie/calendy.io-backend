@@ -38,6 +38,7 @@ func (r *Repo) AddSchedule(ctx context.Context, s TblSchedule, limit int) (TblSc
 		if err := tx.lockUser(ctx, s.UserID); err != nil {
 			return err
 		}
+
 		var count int
 		var hasDefault bool
 		if err := tx.q.QueryRowContext(ctx,
@@ -46,18 +47,22 @@ func (r *Repo) AddSchedule(ctx context.Context, s TblSchedule, limit int) (TblSc
 		).Scan(&count, &hasDefault); err != nil {
 			return err
 		}
+
 		if count >= limit {
 			return ErrLimit
 		}
+
 		s.IsDefault = !hasDefault
 		return tx.q.QueryRowContext(ctx,
 			"INSERT INTO schedules (user_id, name, time_zone, is_default, weekly, overrides, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
 			s.UserID, s.Name, s.TimeZone, s.IsDefault, s.Weekly, s.Overrides, s.CreatedAt, s.UpdatedAt,
 		).Scan(&s.ID)
 	})
+
 	if err != nil {
 		return TblSchedule{}, translate(err)
 	}
+
 	return s, nil
 }
 
@@ -73,12 +78,14 @@ func (r *Repo) SetDefaultSchedule(ctx context.Context, userID, id int64, now tim
 		if _, err := tx.Schedule(ctx, userID, id); err != nil {
 			return err
 		}
+
 		if _, err := tx.q.ExecContext(ctx,
 			"UPDATE schedules SET is_default = false, updated_at = $1 WHERE user_id = $2 AND is_default AND id <> $3",
 			now, userID, id,
 		); err != nil {
 			return err
 		}
+
 		return affectedOne(tx.q.ExecContext(ctx,
 			"UPDATE schedules SET is_default = true, updated_at = $1 WHERE id = $2 AND user_id = $3",
 			now, id, userID,
@@ -97,6 +104,7 @@ func (r *Repo) DefaultSchedules(ctx context.Context, userIDs []int64) ([]TblSche
 	if len(userIDs) == 0 {
 		return nil, nil
 	}
+
 	return queryAll(ctx, r.q, scanSchedule,
 		"SELECT "+scheduleColumns+" FROM schedules WHERE user_id = ANY($1) AND is_default",
 		userIDs,

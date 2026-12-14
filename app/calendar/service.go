@@ -32,12 +32,14 @@ type Service struct {
 
 func NewService(r repo.CalendarRepository, clients map[string]calendarapi.Client, tokenKey []byte, auth config.Auth, now func() time.Time) *Service {
 	var providers []provider
+
 	for _, p := range providerSpecs {
 		if client := clients[p.id]; client != nil {
 			p.client = client
 			providers = append(providers, p)
 		}
 	}
+
 	return &Service{
 		repo:        r,
 		providers:   providers,
@@ -61,14 +63,17 @@ func (s *Service) connection(ctx context.Context, userID int64, id string) (repo
 	if errors.Is(err, repo.ErrNotFound) {
 		return repo.TblCalendarConnection{}, &app.Err_NotFound
 	}
+
 	if err != nil {
 		return repo.TblCalendarConnection{}, technical(ctx, "load connection", err)
 	}
+
 	return conn, nil
 }
 
 func (s *Service) List(ctx context.Context, userID int64) (CalendarsResponse, error) {
 	available := make([]string, 0, len(s.providers))
+
 	for _, p := range s.providers {
 		available = append(available, p.id)
 	}
@@ -79,11 +84,13 @@ func (s *Service) List(ctx context.Context, userID int64) (CalendarsResponse, er
 	}
 
 	out := make([]Connection, 0, len(conns))
+
 	for _, c := range conns {
 		cals, err := s.repo.ConnectedCalendars(ctx, userID, c.ID)
 		if err != nil {
 			return CalendarsResponse{}, technical(ctx, "list calendars", err)
 		}
+
 		out = append(out, toConnection(c, cals))
 	}
 
@@ -94,6 +101,7 @@ func (s *Service) SaveCalendars(ctx context.Context, userID int64, id string, re
 	if _, ok := specFor(id); !ok {
 		return Connection{}, &app.Err_NotFound
 	}
+
 	if len(req.Calendars) > maxCalendars || len(req.Destination) > maxCalendarIDBytes {
 		return Connection{}, &app.Err_InvalidRequest
 	}
@@ -109,16 +117,19 @@ func (s *Service) SaveCalendars(ctx context.Context, userID int64, id string, re
 	}
 
 	byID := make(map[string]int, len(cals))
+
 	for i, cal := range cals {
 		byID[cal.CalendarID] = i
 	}
 
 	seen := make(map[string]bool, len(req.Calendars))
+
 	for _, setting := range req.Calendars {
 		i, ok := byID[setting.ID]
 		if !ok || seen[setting.ID] {
 			return Connection{}, &app.Err_InvalidRequest
 		}
+
 		seen[setting.ID] = true
 		cals[i].CheckConflicts = setting.CheckConflicts
 	}
@@ -129,6 +140,7 @@ func (s *Service) SaveCalendars(ctx context.Context, userID int64, id string, re
 			return Connection{}, &app.Err_InvalidRequest
 		}
 	}
+
 	for i := range cals {
 		cals[i].IsDestination = req.Destination != "" && cals[i].CalendarID == req.Destination
 	}
@@ -137,6 +149,7 @@ func (s *Service) SaveCalendars(ctx context.Context, userID int64, id string, re
 	if errors.Is(err, repo.ErrNotFound) {
 		return Connection{}, &app.Err_NotFound
 	}
+
 	if err != nil {
 		return Connection{}, technical(ctx, "save calendars", err)
 	}
@@ -172,15 +185,18 @@ func (s *Service) Refresh(ctx context.Context, userID int64, id string) (Connect
 	if err != nil {
 		return Connection{}, technical(ctx, "load calendars", err)
 	}
+
 	cals := mergeCalendars(conn.ID, list, old)
 
 	if err := s.repo.ReplaceConnectedCalendars(ctx, userID, conn.ID, cals); err != nil {
 		return Connection{}, technical(ctx, "save calendars", err)
 	}
+
 	if conn.Status != repo.CalendarStatusOK {
 		if err := s.repo.SetCalendarStatus(ctx, userID, conn.ID, repo.CalendarStatusOK, s.now().UTC()); err != nil {
 			return Connection{}, technical(ctx, "set status", err)
 		}
+
 		conn.Status = repo.CalendarStatusOK
 	}
 
@@ -208,12 +224,14 @@ func (s *Service) Disconnect(ctx context.Context, userID int64, id string) error
 		slog.WarnContext(ctx, "calendar: shared account check failed: "+err.Error())
 		shared = true
 	}
+
 	if p, ok := s.provider(id); ok && !shared {
 		if refresh, err := app.Decrypt(s.tokenKey, conn.RefreshTokenEnc); err == nil {
 			rctx, cancel := context.WithTimeout(ctx, revokeTimeout)
 			if err := p.client.Revoke(rctx, string(refresh)); err != nil {
 				slog.WarnContext(ctx, "calendar: revoke at "+id+" failed: "+err.Error())
 			}
+
 			cancel()
 		}
 	}
@@ -228,18 +246,22 @@ func (s *Service) providerError(ctx context.Context, conn repo.TblCalendarConnec
 		s.markReconnect(ctx, conn)
 		return &app.Err_CalendarAuth
 	}
+
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return &app.Err_Technical
 	}
+
 	slog.WarnContext(ctx, "calendar: "+what+" failed: "+err.Error())
 	return &app.Err_Technical
 }
 
 func (s *Service) markReconnect(ctx context.Context, conn repo.TblCalendarConnection) {
 	s.forgetToken(conn.UserID, conn.Provider)
+
 	if conn.Status == repo.CalendarStatusReconnect {
 		return
 	}
+
 	if err := s.repo.SetCalendarStatus(ctx, conn.UserID, conn.ID, repo.CalendarStatusReconnect, s.now().UTC()); err != nil && !errors.Is(err, repo.ErrNotFound) {
 		slog.WarnContext(ctx, "calendar: mark reconnect failed: "+err.Error())
 	}
@@ -247,6 +269,7 @@ func (s *Service) markReconnect(ctx context.Context, conn repo.TblCalendarConnec
 
 func toConnection(c repo.TblCalendarConnection, cals []repo.TblConnectedCalendar) Connection {
 	out := make([]Calendar, 0, len(cals))
+
 	for _, cal := range cals {
 		out = append(out, Calendar{
 			ID:             cal.CalendarID,
@@ -258,6 +281,7 @@ func toConnection(c repo.TblCalendarConnection, cals []repo.TblConnectedCalendar
 			IsDestination:  cal.IsDestination,
 		})
 	}
+
 	return Connection{
 		Provider:  c.Provider,
 		Account:   c.AccountEmail,

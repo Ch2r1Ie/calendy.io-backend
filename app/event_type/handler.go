@@ -2,7 +2,6 @@ package event_type
 
 import (
 	"net/http"
-	"strconv"
 
 	"github.com/labstack/echo/v4"
 
@@ -16,11 +15,6 @@ type Handler struct {
 
 func NewHandler(svc *Service) *Handler {
 	return &Handler{svc: svc}
-}
-
-func idParam(c echo.Context) (int64, bool) {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
-	return id, err == nil
 }
 
 func (h *Handler) List(c echo.Context) error {
@@ -40,6 +34,7 @@ func (h *Handler) Create(c echo.Context) error {
 	userID := middleware.UserID(c)
 
 	var req CreateRequest
+
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
@@ -56,12 +51,13 @@ func (h *Handler) Update(c echo.Context) error {
 	ctx := c.Request().Context()
 	userID := middleware.UserID(c)
 
-	id, ok := idParam(c)
+	id, ok := app.IDParam(c, "id")
 	if !ok {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
 
 	var req UpdateRequest
+
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
@@ -78,12 +74,13 @@ func (h *Handler) SetHidden(c echo.Context) error {
 	ctx := c.Request().Context()
 	userID := middleware.UserID(c)
 
-	id, ok := idParam(c)
+	id, ok := app.IDParam(c, "id")
 	if !ok {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
 
 	var req HiddenRequest
+
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
@@ -100,7 +97,7 @@ func (h *Handler) Duplicate(c echo.Context) error {
 	ctx := c.Request().Context()
 	userID := middleware.UserID(c)
 
-	id, ok := idParam(c)
+	id, ok := app.IDParam(c, "id")
 	if !ok {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
@@ -117,7 +114,7 @@ func (h *Handler) Delete(c echo.Context) error {
 	ctx := c.Request().Context()
 	userID := middleware.UserID(c)
 
-	id, ok := idParam(c)
+	id, ok := app.IDParam(c, "id")
 	if !ok {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}

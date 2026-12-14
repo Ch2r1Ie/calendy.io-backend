@@ -57,6 +57,7 @@ func (c *client) Exchange(ctx context.Context, code, codeVerifier string) (calen
 	if err != nil {
 		return calendarapi.Grant{}, calendarapi.ExchangeError("google calendar", err)
 	}
+
 	if token.RefreshToken == "" {
 		return calendarapi.Grant{}, calendarapi.ErrRejected
 	}
@@ -83,6 +84,7 @@ func (c *client) Refresh(ctx context.Context, refreshToken string) (calendarapi.
 	if err != nil {
 		return calendarapi.Token{}, calendarapi.RefreshError("google calendar", err)
 	}
+
 	return calendarapi.Token{
 		AccessToken:  token.AccessToken,
 		RefreshToken: token.RefreshToken,
@@ -96,22 +98,27 @@ func (c *client) Revoke(ctx context.Context, token string) error {
 	if err == nil || httpx.Status(err) == http.StatusBadRequest {
 		return nil
 	}
+
 	if status := httpx.Status(err); status != 0 {
 		return fmt.Errorf("google calendar: revoke failed: HTTP %d", status)
 	}
+
 	return fmt.Errorf("google calendar: revoke: %w", err)
 }
 
 func (c *client) Calendars(ctx context.Context, accessToken string) ([]calendarapi.Calendar, error) {
 	out := make([]calendarapi.Calendar, 0)
 	pageToken := ""
+
 	for range calendarListPages {
 		q := url.Values{"maxResults": {calendarListMax}}
+
 		if pageToken != "" {
 			q.Set("pageToken", pageToken)
 		}
 
 		var page calendarListResponse
+
 		if err := c.do(ctx, http.MethodGet, calendarListPath+"?"+q.Encode(), accessToken, nil, &page); err != nil {
 			return nil, err
 		}
@@ -120,10 +127,12 @@ func (c *client) Calendars(ctx context.Context, accessToken string) ([]calendara
 			if item.Deleted || item.ID == "" {
 				continue
 			}
+
 			name := item.SummaryOverride
 			if name == "" {
 				name = item.Summary
 			}
+
 			out = append(out, calendarapi.Calendar{
 				ID:       item.ID,
 				Name:     name,
@@ -136,13 +145,16 @@ func (c *client) Calendars(ctx context.Context, accessToken string) ([]calendara
 		if page.NextPageToken == "" {
 			break
 		}
+
 		pageToken = page.NextPageToken
 	}
+
 	return out, nil
 }
 
 func (c *client) FreeBusy(ctx context.Context, accessToken string, calendarIDs []string, from, to time.Time) ([]calendarapi.Interval, error) {
 	out := make([]calendarapi.Interval, 0)
+
 	for start := 0; start < len(calendarIDs); start += maxFreeBusyItems {
 		ids := calendarIDs[start:min(start+maxFreeBusyItems, len(calendarIDs))]
 		body := freeBusyRequest{
@@ -150,11 +162,13 @@ func (c *client) FreeBusy(ctx context.Context, accessToken string, calendarIDs [
 			TimeMax: to.UTC().Format(time.RFC3339),
 			Items:   make([]freeBusyItem, 0, len(ids)),
 		}
+
 		for _, id := range ids {
 			body.Items = append(body.Items, freeBusyItem{ID: id})
 		}
 
 		var result freeBusyResponse
+
 		if err := c.do(ctx, http.MethodPost, freeBusyPath, accessToken, body, &result); err != nil {
 			return nil, err
 		}
@@ -167,6 +181,7 @@ func (c *client) FreeBusy(ctx context.Context, accessToken string, calendarIDs [
 			}
 		}
 	}
+
 	return out, nil
 }
 
@@ -179,44 +194,56 @@ func (c *client) InsertEvent(ctx context.Context, accessToken, calendarID string
 		End:          eventTime{DateTime: ev.End.UTC().Format(time.RFC3339), TimeZone: ev.TimeZone},
 		Transparency: "opaque",
 	}
+
 	if ev.AttendeeEmail != "" {
 		body.Attendees = []eventAttendee{{Email: ev.AttendeeEmail, DisplayName: ev.AttendeeName}}
 	}
+
 	path := eventsPath(calendarID) + "?sendUpdates=" + sendUpdatesNone
+
 	if ev.MeetRequestID != "" {
 		body.Conference = &conference{CreateRequest: conferenceRequest{RequestID: ev.MeetRequestID, Solution: conferenceSolution{Type: meetSolution}}}
 		path += "&conferenceDataVersion=1"
 	}
 
 	var result eventResponse
+
 	if err := c.do(ctx, http.MethodPost, path, accessToken, body, &result); err != nil {
 		return calendarapi.Created{}, err
 	}
+
 	if result.ID == "" {
 		return calendarapi.Created{}, errors.New("google calendar: insert event: no id")
 	}
+
 	created := calendarapi.Created{ID: result.ID, MeetURL: meetURL(result)}
 	if ev.MeetRequestID == "" || created.MeetURL != "" {
 		return created, nil
 	}
+
 	for i := 0; i < 5 && result.Conference.CreateRequest.Status.Code != "failure"; i++ {
 		timer := time.NewTimer(time.Second)
+
 		select {
 		case <-ctx.Done():
 			timer.Stop()
 			return created, nil
 		case <-timer.C:
 		}
+
 		var updated eventResponse
+
 		if err := c.do(ctx, http.MethodGet, eventsPath(calendarID)+"/"+url.PathEscape(created.ID), accessToken, nil, &updated); err != nil {
 			return created, nil
 		}
+
 		result = updated
 		created.MeetURL = meetURL(result)
 		if created.MeetURL != "" {
 			break
 		}
 	}
+
 	return created, nil
 }
 
@@ -224,11 +251,13 @@ func meetURL(result eventResponse) string {
 	if strings.HasPrefix(result.HangoutLink, "https://meet.google.com/") {
 		return result.HangoutLink
 	}
+
 	for _, entry := range result.Conference.EntryPoints {
 		if entry.Type == "video" && strings.HasPrefix(entry.URI, "https://meet.google.com/") {
 			return entry.URI
 		}
 	}
+
 	return ""
 }
 
@@ -250,6 +279,7 @@ func (c *client) do(ctx context.Context, method, path, accessToken string, body,
 	case status != 0:
 		return fmt.Errorf("google calendar: %s %s failed: HTTP %d", method, operation(path), status)
 	}
+
 	return fmt.Errorf("google calendar: %s %s: %w", method, operation(path), err)
 }
 
@@ -258,23 +288,30 @@ func (c *client) idTokenClaims(raw string) (idTokenClaims, bool) {
 	if len(parts) != 3 {
 		return idTokenClaims{}, false
 	}
+
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
 		return idTokenClaims{}, false
 	}
+
 	var claims idTokenClaims
+
 	if err := json.Unmarshal(payload, &claims); err != nil {
 		return idTokenClaims{}, false
 	}
+
 	if claims.Issuer != googleIssuer && claims.Issuer != googleIssuerNoHTTP {
 		return idTokenClaims{}, false
 	}
+
 	if claims.Audience != c.clientID || claims.Subject == "" || claims.Email == "" {
 		return idTokenClaims{}, false
 	}
+
 	if c.now().Unix() >= claims.Expiry {
 		return idTokenClaims{}, false
 	}
+
 	return claims, true
 }
 

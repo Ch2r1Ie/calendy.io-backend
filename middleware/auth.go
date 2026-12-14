@@ -49,13 +49,16 @@ func (a *Auth) RequireRecentMFA(window time.Duration) echo.MiddlewareFunc {
 			if claims.AAL == aal2 && claims.MFAAt != nil && !claims.MFAAt.After(now) && now.Sub(*claims.MFAAt) < window {
 				return next(c)
 			}
+
 			has, err := a.hasFactor(c.Request().Context(), claims.Subject)
 			if err != nil {
 				return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
 			}
+
 			if !has {
 				return next(c)
 			}
+
 			return c.JSON(http.StatusForbidden, app.NewErrorResponse(&app.Err_MFARequired))
 		}
 	}
@@ -77,6 +80,7 @@ func (a *Auth) middleware(allowPending bool) echo.MiddlewareFunc {
 			}
 
 			pending := false
+
 			if claims.AAL != aal2 {
 				has, err := a.hasFactor(ctx, claims.Subject)
 
@@ -119,10 +123,12 @@ func (a *Auth) userID(ctx context.Context, claims supabase.Claims) (int64, error
 	if !errors.Is(err, repo.ErrNotFound) {
 		return id, err
 	}
+
 	email, err := a.supabase.VerifiedEmail(ctx, claims.Subject)
 	if err != nil {
 		return 0, err
 	}
+
 	identity := repo.Identity{
 		Provider:      identityProvider,
 		Subject:       claims.Subject,
@@ -131,6 +137,7 @@ func (a *Auth) userID(ctx context.Context, claims supabase.Claims) (int64, error
 		Name:          claims.Name,
 		Picture:       claims.Picture,
 	}
+
 	u, err := a.users.FindOrCreateUserByIdentity(ctx, identity, a.now().UTC())
 	return u.ID, err
 }
@@ -140,6 +147,7 @@ func (a *Auth) hasFactor(ctx context.Context, subject string) (bool, error) {
 	a.mu.Lock()
 	entry, ok := a.factors[subject]
 	a.mu.Unlock()
+
 	if ok && entry.has && now.Sub(entry.at) < factorCacheTTL {
 		return entry.has, nil
 	}
@@ -152,9 +160,11 @@ func (a *Auth) hasFactor(ctx context.Context, subject string) (bool, error) {
 	}
 
 	a.mu.Lock()
+
 	if len(a.factors) > maxFactorEntries {
 		a.factors = map[string]factorEntry{}
 	}
+
 	a.factors[subject] = factorEntry{has: has, at: now}
 	a.mu.Unlock()
 	return has, nil

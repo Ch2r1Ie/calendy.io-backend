@@ -8,6 +8,7 @@ type EventType struct {
 	Slug            string                 `json:"slug"`
 	Description     string                 `json:"description"`
 	DurationMinutes int                    `json:"durationMinutes"`
+	DurationOptions []int                  `json:"durationOptions"`
 	Hidden          bool                   `json:"hidden"`
 	Kind            string                 `json:"kind"`
 	TimeZone        string                 `json:"timeZone"`
@@ -40,6 +41,7 @@ type CreateRequest struct {
 	Slug            string                 `json:"slug"`
 	Description     string                 `json:"description"`
 	DurationMinutes int                    `json:"durationMinutes"`
+	DurationOptions []int                  `json:"durationOptions"`
 	Kind            string                 `json:"kind"`
 	TimeZone        string                 `json:"timeZone"`
 	Location        string                 `json:"location"`

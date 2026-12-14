@@ -19,34 +19,38 @@ func NewHandler(svc *Service) *Handler {
 
 func (h *Handler) List(c echo.Context) error {
 	resp, err := h.svc.List(c.Request().Context(), middleware.UserID(c))
-	return respond(c, resp, err)
+	return app.Respond(c, resp, err)
 }
 
 func (h *Handler) Busy(c echo.Context) error {
 	var req BusyBlocksRequest
+
 	if err := (&echo.DefaultBinder{}).BindQueryParams(c, &req); err != nil {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
 
 	resp, err := h.svc.BusyBlocks(c.Request().Context(), middleware.UserID(c), req)
-	return respond(c, resp, err)
+	return app.Respond(c, resp, err)
 }
 
 func (h *Handler) Start(c echo.Context) error {
 	c.Response().Header().Set("Cache-Control", "no-store")
 
 	var req StartRequest
+
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
 
 	url, cookie, err := h.svc.Start(c.Request().Context(), middleware.UserID(c), c.Param("provider"), req.ReturnTo)
 	if err != nil {
-		return respond(c, StartResponse{}, err)
+		return app.Respond(c, StartResponse{}, err)
 	}
+
 	if cookie != nil {
 		c.SetCookie(cookie)
 	}
+
 	resp := StartResponse{URL: url}
 	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(resp))
 }
@@ -56,6 +60,7 @@ func (h *Handler) Callback(c echo.Context) error {
 
 	id := c.Param("provider")
 	var oauthValue string
+
 	if cookie, err := c.Cookie(h.svc.CookieName(id)); err == nil {
 		oauthValue = cookie.Value
 	}
@@ -66,47 +71,47 @@ func (h *Handler) Callback(c echo.Context) error {
 		ProviderError: c.QueryParam("error"),
 		OAuthCookie:   oauthValue,
 	}
+
 	location, cleared, err := h.svc.Callback(c.Request().Context(), id, callback)
 	if err != nil {
-		return respond(c, struct{}{}, err)
+		return app.Respond(c, struct{}{}, err)
 	}
+
 	if cleared != nil {
 		c.SetCookie(cleared)
 	}
+
 	return c.Redirect(http.StatusFound, location)
 }
 
 func (h *Handler) SaveCalendars(c echo.Context) error {
 	var req SaveCalendarsRequest
+
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
+
 	resp, err := h.svc.SaveCalendars(c.Request().Context(), middleware.UserID(c), c.Param("provider"), req)
-	return respond(c, resp, err)
+	return app.Respond(c, resp, err)
 }
 
 func (h *Handler) Refresh(c echo.Context) error {
 	resp, err := h.svc.Refresh(c.Request().Context(), middleware.UserID(c), c.Param("provider"))
-	return respond(c, resp, err)
+	return app.Respond(c, resp, err)
 }
 
 func (h *Handler) Disconnect(c echo.Context) error {
 	err := h.svc.Disconnect(c.Request().Context(), middleware.UserID(c), c.Param("provider"))
-	return respond(c, struct{}{}, err)
+	return app.Respond(c, struct{}{}, err)
 }
 
 func (h *Handler) ConnectApple(c echo.Context) error {
 	var req AppleConnectRequest
+
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
-	resp, err := h.svc.ConnectApple(c.Request().Context(), middleware.UserID(c), req)
-	return respond(c, resp, err)
-}
 
-func respond(c echo.Context, resp any, err error) error {
-	if err != nil {
-		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
-	}
-	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(resp))
+	resp, err := h.svc.ConnectApple(c.Request().Context(), middleware.UserID(c), req)
+	return app.Respond(c, resp, err)
 }

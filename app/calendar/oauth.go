@@ -22,9 +22,11 @@ func (s *Service) CookieName(id string) string {
 
 func (s *Service) redirectURL(path, code string) string {
 	q := "connected=1"
+
 	if code != "" {
 		q = "error=" + url.QueryEscape(code)
 	}
+
 	return s.frontendURL + path + "?" + q
 }
 
@@ -33,9 +35,11 @@ func (s *Service) Start(ctx context.Context, userID int64, id, returnTo string) 
 	if !ok {
 		return "", nil, &app.Err_NotFound
 	}
+
 	if returnTo != frontendConnectedPath {
 		returnTo = spec.appPath
 	}
+
 	p, ok := s.provider(id)
 	if !ok || !p.oauth {
 		return s.redirectURL(returnTo, callbackErrUnavailable), nil, nil
@@ -47,6 +51,7 @@ func (s *Service) Start(ctx context.Context, userID int64, id, returnTo string) 
 		Verifier: app.RandomToken(oauthTokenBytes),
 		ReturnTo: returnTo,
 	}
+
 	sealed, err := s.state.Seal(st, s.now().Add(oauthStateTTL))
 	if err != nil {
 		slog.WarnContext(ctx, "calendar: sign state failed: "+err.Error())
@@ -62,7 +67,9 @@ func (s *Service) Callback(ctx context.Context, id string, req CallbackRequest) 
 	if !ok {
 		return "", nil, &app.Err_NotFound
 	}
+
 	var cleared *http.Cookie
+
 	if spec.cookie != "" {
 		cleared = app.StateCookie(spec.cookie, spec.cookiePath(), "", -1, s.cookieSec)
 	}
@@ -70,6 +77,7 @@ func (s *Service) Callback(ctx context.Context, id string, req CallbackRequest) 
 	var st oauthState
 	stateOK := s.state.Open(req.OAuthCookie, s.now(), &st)
 	returnTo := spec.appPath
+
 	if stateOK && st.ReturnTo == frontendConnectedPath {
 		returnTo = frontendConnectedPath
 	}
@@ -83,15 +91,19 @@ func (s *Service) finishCallback(ctx context.Context, id string, req CallbackReq
 	if !ok || !p.oauth {
 		return callbackErrUnavailable
 	}
+
 	if !stateOK || st.UserID <= 0 || st.State == "" || !app.Equal([]byte(req.State), []byte(st.State)) {
 		return callbackErrState
 	}
+
 	if req.ProviderError != "" {
 		if req.ProviderError == "access_denied" {
 			return callbackErrDenied
 		}
+
 		return callbackErrFailed
 	}
+
 	if req.Code == "" {
 		return callbackErrFailed
 	}
@@ -102,6 +114,7 @@ func (s *Service) finishCallback(ctx context.Context, id string, req CallbackReq
 	if errors.Is(err, calendarapi.ErrRejected) {
 		return callbackErrFailed
 	}
+
 	if err != nil {
 		slog.WarnContext(ctx, "calendar: "+id+" code exchange failed: "+err.Error())
 		return callbackErrFailed
@@ -110,6 +123,7 @@ func (s *Service) finishCallback(ctx context.Context, id string, req CallbackReq
 	if p.scopes != nil && !p.scopes(grant.Scopes) {
 		return callbackErrScope
 	}
+
 	if len(grant.Subject) > maxSubjectBytes || len(grant.Email) > maxEmailBytes {
 		return callbackErrFailed
 	}
@@ -141,6 +155,7 @@ func (s *Service) saveGrant(ctx context.Context, userID int64, id string, grant 
 	return s.repo.CalendarTransaction(ctx, func(tx repo.CalendarRepository) error {
 		var old []repo.TblConnectedCalendar
 		prev, err := tx.CalendarConnection(ctx, userID, id)
+
 		switch {
 		case errors.Is(err, repo.ErrNotFound):
 		case err != nil:
@@ -164,6 +179,7 @@ func (s *Service) saveGrant(ctx context.Context, userID int64, id string, grant 
 			Status:          repo.CalendarStatusOK,
 			UpdatedAt:       now,
 		}
+
 		conn, err := tx.SaveCalendarConnection(ctx, connection)
 		if err != nil {
 			return err
@@ -179,5 +195,6 @@ func hasScopes(granted []string) bool {
 			return false
 		}
 	}
+
 	return true
 }

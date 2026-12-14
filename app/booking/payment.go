@@ -27,16 +27,20 @@ func (s *Service) paymentAccount(ctx context.Context, e repo.TblEventType) (stri
 	if e.PriceCents == 0 {
 		return "", nil
 	}
+
 	if s.pay.Gateway == nil {
 		return "", &app.Err_PaymentFailed
 	}
+
 	account, err := s.pay.Accounts.PaymentAccount(ctx, e.UserID)
 	if err != nil {
 		return "", err
 	}
+
 	if account == "" {
 		return "", &app.Err_PaymentFailed
 	}
+
 	return account, nil
 }
 
@@ -52,6 +56,7 @@ func (s *Service) startCheckout(ctx context.Context, b repo.TblBooking, e repo.T
 		CancelURL:   manage + "&payment=canceled",
 		ExpiresAt:   now.Add(checkoutTTL),
 	}
+
 	checkout, err := s.pay.Gateway.CreateCheckout(ctx, account, checkoutInput)
 	if err == nil {
 		payment := repo.TblPayment{
@@ -65,15 +70,19 @@ func (s *Service) startCheckout(ctx context.Context, b repo.TblBooking, e repo.T
 			Status:            paymentPending,
 			CreatedAt:         now,
 		}
+
 		_, err = s.bookings.AddPayment(ctx, payment)
 	}
+
 	if err != nil {
 		if cancelErr := s.bookings.CancelBookingByUID(ctx, b.UID, reasonUnpaid, now); cancelErr != nil {
 			slog.WarnContext(ctx, "unpaid booking not released")
 		}
+
 		slog.WarnContext(ctx, "checkout not started")
 		return "", &app.Err_PaymentFailed
 	}
+
 	return checkout.URL, nil
 }
 
@@ -81,11 +90,14 @@ func (s *Service) settle(ctx context.Context, p repo.TblPayment) (repo.TblPaymen
 	if s.pay.Gateway == nil || p.Status != paymentPending {
 		return p, nil
 	}
+
 	state, err := s.pay.Gateway.Checkout(ctx, p.StripeAccountID, p.CheckoutSessionID)
 	if err != nil {
 		return p, err
 	}
+
 	now := s.now().UTC()
+
 	switch {
 	case state.Status == stripe.SessionComplete && state.PaymentStatus == stripe.PaymentPaid:
 		return s.completePayment(ctx, p, state, now)
@@ -94,8 +106,10 @@ func (s *Service) settle(ctx context.Context, p repo.TblPayment) (repo.TblPaymen
 		if err != nil || !changed {
 			return p, err
 		}
+
 		return expired, nil
 	}
+
 	return p, nil
 }
 
@@ -104,13 +118,16 @@ func (s *Service) completePayment(ctx context.Context, p repo.TblPayment, state 
 	if err != nil {
 		return p, err
 	}
+
 	if result.Confirmed {
 		s.paidBooking(ctx, result.Booking)
 		return result.Payment, nil
 	}
+
 	if result.Updated {
 		return s.returnMoney(ctx, result.Payment)
 	}
+
 	return result.Payment, nil
 }
 
@@ -121,10 +138,13 @@ func (s *Service) paidBooking(ctx context.Context, b repo.TblBooking) {
 		slog.WarnContext(ctx, "paid booking hosts not read")
 		return
 	}
+
 	hosts := make([]int64, 0, len(names))
+
 	for _, n := range names {
 		hosts = append(hosts, n.UserID)
 	}
+
 	var place repo.MeetingLocation
 	_ = json.Unmarshal(b.LocationOption, &place)
 	venue := bookedPlace{location: place.Type, address: place.Address, url: place.URL, sharedLink: s.seatedLink(ctx, b)}
@@ -135,23 +155,29 @@ func (s *Service) Webhook(ctx context.Context, payload []byte, signature string)
 	if s.pay.Gateway == nil {
 		return false, &app.Err_NotFound
 	}
+
 	ev, err := s.pay.Gateway.VerifyEvent(payload, signature, s.now())
 	if err != nil {
 		return true, &app.Err_InvalidRequest
 	}
+
 	if ev.Type != stripe.EventCheckoutCompleted && ev.Type != stripe.EventCheckoutExpired {
 		return false, nil
 	}
+
 	p, err := s.bookings.PaymentBySession(ctx, ev.ObjectID)
 	if errors.Is(err, repo.ErrNotFound) {
 		return false, nil
 	}
+
 	if err != nil {
 		return false, err
 	}
+
 	if ev.Account != "" && ev.Account != p.StripeAccountID {
 		return false, nil
 	}
+
 	_, err = s.settle(ctx, p)
 	return false, err
 }
@@ -161,9 +187,11 @@ func (s *Service) paymentFor(ctx context.Context, bookingID int64) (repo.TblPaym
 	if errors.Is(err, repo.ErrNotFound) {
 		return repo.TblPayment{}, false, nil
 	}
+
 	if err != nil {
 		return repo.TblPayment{}, false, err
 	}
+
 	return p, true, nil
 }
 
@@ -173,9 +201,12 @@ func (s *Service) releaseOnCancel(ctx context.Context, b repo.TblBooking) {
 		if err != nil {
 			slog.WarnContext(ctx, "payment not read on cancel")
 		}
+
 		return
 	}
+
 	now := s.now().UTC()
+
 	switch p.Status {
 	case paymentPending:
 		if s.pay.Gateway == nil {
@@ -183,6 +214,7 @@ func (s *Service) releaseOnCancel(ctx context.Context, b repo.TblBooking) {
 		} else if err := s.pay.Gateway.ExpireCheckout(ctx, p.StripeAccountID, p.CheckoutSessionID); err != nil {
 			slog.WarnContext(ctx, "checkout not expired on cancel")
 		}
+
 		if err := s.bookings.SetPaymentStatus(ctx, p.ID, paymentPending, paymentExpired, now); err != nil {
 			slog.WarnContext(ctx, "payment not expired on cancel")
 		}
@@ -193,21 +225,26 @@ func (s *Service) returnMoney(ctx context.Context, p repo.TblPayment) (repo.TblP
 	if p.PaymentIntentID == "" || s.pay.Gateway == nil {
 		return p, &app.Err_PaymentFailed
 	}
+
 	if err := s.pay.Gateway.Refund(ctx, p.StripeAccountID, p.PaymentIntentID); err != nil {
 		return p, &app.Err_PaymentFailed
 	}
+
 	now := s.now().UTC()
 	if err := s.bookings.SetPaymentStatus(ctx, p.ID, p.Status, paymentRefunded, now); err != nil {
 		return p, err
 	}
+
 	p.Status = paymentRefunded
 	return p, nil
 }
 
 func toPaymentInfo(p repo.TblPayment, withCheckout bool) *PaymentInfo {
 	out := &PaymentInfo{Status: p.Status, AmountCents: p.AmountCents, Currency: p.Currency}
+
 	if withCheckout && p.Status == paymentPending {
 		out.CheckoutURL = p.CheckoutURL
 	}
+
 	return out
 }

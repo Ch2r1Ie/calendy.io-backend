@@ -11,6 +11,7 @@ import (
 func buildICS(nt notice, ev icsEvent) email.Attachment {
 	status := "CONFIRMED"
 	filename := "invite.ics"
+
 	if ev.method == icsMethodCancel {
 		status = "CANCELLED"
 		filename = "cancel.ics"
@@ -20,6 +21,7 @@ func buildICS(nt notice, ev icsEvent) email.Attachment {
 	line := func(s string) {
 		b.WriteString(ics.Fold(s) + "\r\n")
 	}
+
 	line("BEGIN:VCALENDAR")
 	line("PRODID:" + icsProdID)
 	line("VERSION:2.0")
@@ -33,22 +35,29 @@ func buildICS(nt notice, ev icsEvent) email.Attachment {
 	line("SEQUENCE:" + strconv.Itoa(ev.sequence))
 	line("STATUS:" + status)
 	line("SUMMARY:" + ics.Escape(nt.title))
+
 	if nt.where != "" {
 		line("LOCATION:" + ics.Escape(nt.where))
 	}
+
 	if desc := icsDescription(nt, ev); desc != "" {
 		line("DESCRIPTION:" + ics.Escape(desc))
 	}
+
 	if ev.url != "" {
 		line("URL:" + ev.url)
 	}
+
 	if len(nt.hosts) > 0 {
 		line("ORGANIZER;CN=" + ics.Param(nt.hosts[0].name) + ":mailto:" + nt.hosts[0].email)
 	}
+
 	line("ATTENDEE;CN=" + ics.Param(nt.guest.name) + ";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE:mailto:" + nt.guest.email)
+
 	for _, h := range nt.hosts[min(1, len(nt.hosts)):] {
 		line("ATTENDEE;CN=" + ics.Param(h.name) + ";ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE:mailto:" + h.email)
 	}
+
 	line("END:VEVENT")
 	line("END:VCALENDAR")
 
@@ -61,20 +70,26 @@ func buildICS(nt notice, ev icsEvent) email.Attachment {
 
 func icsDescription(nt notice, ev icsEvent) string {
 	var parts []string
+
 	if nt.guest.phone != "" {
 		parts = append(parts, "Guest phone: "+nt.guest.phone)
 	}
+
 	for _, a := range nt.answers {
 		parts = append(parts, a.Label+": "+a.Value)
 	}
+
 	if nt.notes != "" {
 		parts = append(parts, "Notes: "+nt.notes)
 	}
+
 	if ev.method == icsMethodCancel && nt.reason != "" {
 		parts = append(parts, "Reason: "+nt.reason)
 	}
+
 	if ev.url != "" {
 		parts = append(parts, "Manage or cancel: "+ev.url)
 	}
+
 	return strings.Join(parts, "\n")
 }

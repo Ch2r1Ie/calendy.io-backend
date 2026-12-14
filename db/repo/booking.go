@@ -42,6 +42,7 @@ const bookingViewColumns = bookingColumns + ", COALESCE(e.slug, '')," +
 func (r *Repo) HostBookings(ctx context.Context, userID int64, q BookingQuery) ([]BookingView, error) {
 	where := " WHERE h.user_id = $1"
 	args := []any{userID}
+
 	switch q.Tab {
 	case BookingTabUpcoming:
 		where += " AND b.status <> 'canceled' AND b.end_at >= $2"
@@ -62,17 +63,22 @@ func (r *Repo) HostBookings(ctx context.Context, userID int64, q BookingQuery) (
 	}
 
 	order := " ORDER BY b.start_at, b.id"
+
 	if q.Descending {
 		order = " ORDER BY b.start_at DESC, b.id DESC"
 	}
+
 	if q.AfterStart != nil {
 		op := ">"
+
 		if q.Descending {
 			op = "<"
 		}
+
 		where += " AND (b.start_at, b.id) " + op + " ($" + strconv.Itoa(len(args)+1) + ", $" + strconv.Itoa(len(args)+2) + ")"
 		args = append(args, *q.AfterStart, q.AfterID)
 	}
+
 	args = append(args, q.Limit)
 
 	return queryAll(ctx, r.q, scanBookingView,
@@ -92,6 +98,7 @@ func (r *Repo) BookingHosts(ctx context.Context, bookingIDs []int64) ([]BookingH
 	if len(bookingIDs) == 0 {
 		return nil, nil
 	}
+
 	return queryAll(ctx, r.q, scanBookingHost,
 		"SELECT h.booking_id, u.id, u.name, u.email, u.time_zone FROM booking_hosts h JOIN users u ON u.id = h.user_id"+
 			" WHERE h.booking_id = ANY($1) ORDER BY h.booking_id, u.id",
@@ -101,9 +108,11 @@ func (r *Repo) BookingHosts(ctx context.Context, bookingIDs []int64) ([]BookingH
 
 func (r *Repo) SetBookingStatus(ctx context.Context, userID, id int64, from string, to string, reason string, now time.Time) error {
 	var canceledAt *time.Time
+
 	if to == BookingCanceled {
 		canceledAt = &now
 	}
+
 	return affectedOne(r.q.ExecContext(ctx,
 		"UPDATE bookings b SET status = $1, cancel_reason = $2, canceled_at = $3, updated_at = $4"+
 			" WHERE b.id = $5 AND b.status = $6 AND b.end_at > $4"+
@@ -116,6 +125,7 @@ func (r *Repo) HostBusy(ctx context.Context, userIDs []int64, from, to time.Time
 	if len(userIDs) == 0 {
 		return nil, nil
 	}
+
 	return queryAll(ctx, r.q, scanBusy,
 		"SELECT h.user_id, b.start_at, b.end_at, b.event_type_id"+activeHostBookings+" AND b.start_at < $3 AND b.end_at > $2",
 		userIDs, from, to,
@@ -135,6 +145,7 @@ func (r *Repo) AddBooking(ctx context.Context, b TblBooking, hostID int64, guard
 			b = existing
 			return nil
 		}
+
 		if !errors.Is(err, ErrNotFound) {
 			return err
 		}
@@ -143,6 +154,7 @@ func (r *Repo) AddBooking(ctx context.Context, b TblBooking, hostID int64, guard
 		if err != nil {
 			return err
 		}
+
 		if err := guard(busy); err != nil {
 			return err
 		}
@@ -155,15 +167,19 @@ func (r *Repo) AddBooking(ctx context.Context, b TblBooking, hostID int64, guard
 		).Scan(&b.ID); err != nil {
 			return err
 		}
+
 		b.UpdatedAt = b.CreatedAt
 		_, err = tx.q.ExecContext(ctx,
 			"INSERT INTO booking_hosts (booking_id, user_id) VALUES ($1, $2)", b.ID, hostID,
 		)
+
 		return err
 	})
+
 	if err != nil {
 		return TblBooking{}, translate(err)
 	}
+
 	return b, nil
 }
 
@@ -188,9 +204,9 @@ func (r *Repo) SetBookingMeetingURL(ctx context.Context, id int64, url string, n
 
 func (r *Repo) sameBooking(ctx context.Context, b TblBooking) (TblBooking, error) {
 	return queryOne(ctx, r.q, scanBooking,
-		"SELECT "+bookingColumns+" FROM bookings b WHERE b.event_type_id IS NOT DISTINCT FROM $3 AND b.start_at = $1"+
+		"SELECT "+bookingColumns+" FROM bookings b WHERE b.event_type_id IS NOT DISTINCT FROM $3 AND b.start_at = $1 AND b.end_at = $4"+
 			" AND lower(b.attendee_email) = lower($2) AND b.status <> 'canceled' LIMIT 1",
-		b.StartAt, b.AttendeeEmail, b.EventTypeID,
+		b.StartAt, b.AttendeeEmail, b.EventTypeID, b.EndAt,
 	)
 }
 

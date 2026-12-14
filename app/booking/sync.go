@@ -34,6 +34,7 @@ func isVideo(location string) bool {
 
 func (s *Service) booked(ctx context.Context, b repo.TblBooking, hosts []int64, place bookedPlace) {
 	ctx = context.WithoutCancel(ctx)
+
 	go func() {
 		ctx, cancel := context.WithTimeout(ctx, syncTimeout)
 		defer cancel()
@@ -44,6 +45,7 @@ func (s *Service) booked(ctx context.Context, b repo.TblBooking, hosts []int64, 
 				slog.WarnContext(ctx, "booking meeting link not saved")
 			}
 		}
+
 		s.notifier.BookingConfirmed(ctx, b.UID, meetURL)
 	}()
 }
@@ -52,6 +54,7 @@ func (s *Service) syncMeeting(ctx context.Context, b repo.TblBooking, hosts []in
 	if leader, ok := s.seatLeader(ctx, place.sharedLink, b); ok {
 		return cmp.Or(leader.MeetingURL, place.url)
 	}
+
 	where := s.meetingPlace(ctx, b, hosts, place)
 	event := app.CalendarEvent{
 		Title:         b.Title + " with " + b.AttendeeName,
@@ -64,13 +67,16 @@ func (s *Service) syncMeeting(ctx context.Context, b repo.TblBooking, hosts []in
 		AttendeeEmail: b.AttendeeEmail,
 		Meet:          place.location == locationMeet,
 	}
+
 	meetURL, err := s.calendar.AddBookingEvents(ctx, b.ID, hosts, event)
 	if err != nil {
 		slog.WarnContext(ctx, "booking calendar events not all added", slog.Int("hosts", len(hosts)))
 	}
+
 	if meetURL == "" && isVideo(place.location) {
 		return where
 	}
+
 	return meetURL
 }
 
@@ -81,10 +87,12 @@ func (s *Service) meetingPlace(ctx context.Context, b repo.TblBooking, hosts []i
 	case place.url != "" || !isVideo(place.location) || s.video == nil || len(hosts) == 0:
 		return place.url
 	}
+
 	url, err := s.video.CreateMeeting(ctx, b.ID, hosts[0], place.location, b.Title, b.Notes, b.StartAt, b.EndAt)
 	if err != nil {
 		slog.WarnContext(ctx, "booking video meeting not created")
 	}
+
 	return url
 }
 
@@ -95,17 +103,21 @@ func (s *Service) releaseBooking(ctx context.Context, b repo.TblBooking) {
 			return
 		}
 	}
+
 	s.unbooked(ctx, b.ID)
 }
 
 func (s *Service) unbooked(ctx context.Context, bookingID int64) {
 	ctx = context.WithoutCancel(ctx)
+
 	go func() {
 		ctx, cancel := context.WithTimeout(ctx, syncTimeout)
 		defer cancel()
+
 		if err := s.calendar.RemoveBookingEvents(ctx, bookingID); err != nil {
 			slog.WarnContext(ctx, "booking calendar events not all removed")
 		}
+
 		if s.video != nil {
 			if err := s.video.RemoveMeetings(ctx, bookingID); err != nil {
 				slog.WarnContext(ctx, "booking video meeting not removed")

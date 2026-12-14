@@ -50,6 +50,7 @@ type TblEventType struct {
 	SeatsShowAttendees    bool
 	SeatsShowAvailability bool
 	Questions             []byte
+	DurationOptions       []byte
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
 }

@@ -1,4 +1,4 @@
-GET /api/public/user/:handle/link/:link/slots?from=&to=   (free start times)
+GET /api/public/user/:handle/link/:link/slots?from=&to=&duration=   (free start times)
 ==================
 Sources: app/booking/handler.go, personal.go, slots.go (slots, slotHost), seats.go (shareSeats),
          book.go (blocked), payment.go (expireUnpaid)
@@ -20,6 +20,9 @@ treated as free), 9999 anything else.
 FLOW
 
   from, to   RFC 3339; to after from; at most 62 days apart   -> else 1001
+  duration   optional minutes. Omitted or 0 = the link's own durationMinutes. Otherwise it must
+             equal durationMinutes or be one of the link's durationOptions     -> else 1001
+             Start times step by this length (the rest of the flow uses it in place of durationMinutes).
   user and link as in public-user-link.txt                      -> 1010
        |
        v

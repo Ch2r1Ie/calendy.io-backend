@@ -15,6 +15,7 @@ func New(ctxAttrs ...CtxAttrFunc) {
 	opts := &slog.HandlerOptions{Level: level()}
 
 	var handler slog.Handler = slog.NewJSONHandler(os.Stdout, opts)
+
 	if config.IsLocalEnv() {
 		handler = slog.NewTextHandler(os.Stdout, opts)
 	}
@@ -50,6 +51,7 @@ func (h *ctxHandler) Handle(ctx context.Context, rec slog.Record) error {
 			rec.AddAttrs(a)
 		}
 	}
+
 	return h.Handler.Handle(ctx, rec)
 }
 

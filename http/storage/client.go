@@ -32,6 +32,7 @@ func (c *client) Upload(ctx context.Context, path string, data []byte, contentTy
 	if err != nil {
 		return "", err
 	}
+
 	return c.base + "/storage/v1/object/public/" + bucket + "/" + path, nil
 }
 
@@ -41,6 +42,7 @@ func (c *client) Delete(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+
 	return c.request(ctx, http.MethodDelete, "/storage/v1/object/"+bucket, bytes.NewReader(b), "application/json")
 }
 
@@ -52,5 +54,6 @@ func (c *client) request(ctx context.Context, method, path string, body io.Reade
 	} else if err != nil {
 		return errors.New("storage request failed")
 	}
+
 	return nil
 }

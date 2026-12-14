@@ -73,9 +73,11 @@ func (s *Service) SaveProfile(ctx context.Context, userID int64, req ProfileRequ
 	if err != nil {
 		return Profile{}, err
 	}
+
 	next.ID = u.ID
 
 	err = s.profiles.SaveProfile(ctx, next, s.now().UTC())
+
 	switch {
 	case errors.Is(err, repo.ErrDuplicate):
 		return Profile{}, &app.Err_HandleTaken
@@ -95,6 +97,7 @@ func (s *Service) Delete(ctx context.Context, userID int64, subject string, req 
 	if err != nil {
 		return err
 	}
+
 	if strings.ToLower(strings.TrimSpace(req.Confirm)) != u.Handle {
 		return &app.Err_InvalidRequest
 	}
@@ -104,6 +107,7 @@ func (s *Service) Delete(ctx context.Context, userID int64, subject string, req 
 		defer cancel()
 		return s.accounts.DeleteUser(sctx, subject)
 	})
+
 	switch {
 	case errors.Is(err, repo.ErrNotFound):
 		return &app.Err_NotFound
@@ -120,6 +124,7 @@ func (s *Service) currentUser(ctx context.Context, userID int64) (repo.TblUser, 
 	if errors.Is(err, repo.ErrNotFound) {
 		return repo.TblUser{}, &app.Err_NotFound
 	}
+
 	return u, err
 }
 
@@ -148,6 +153,7 @@ func cleanProfile(req ProfileRequest) (repo.TblUser, error) {
 	if !validHandle(u.Handle) {
 		return repo.TblUser{}, &app.Err_InvalidRequest
 	}
+
 	if repo.HandleIsReserved(u.Handle) {
 		return repo.TblUser{}, &app.Err_HandleTaken
 	}
@@ -156,10 +162,12 @@ func cleanProfile(req ProfileRequest) (repo.TblUser, error) {
 	if err != nil {
 		return repo.TblUser{}, err
 	}
+
 	u.Socials, err = json.Marshal(socials)
 	if err != nil {
 		return repo.TblUser{}, err
 	}
+
 	return u, nil
 }
 
@@ -167,17 +175,21 @@ func cleanSocials(in []Social) ([]Social, error) {
 	if len(in) > maxSocials {
 		return nil, &app.Err_InvalidRequest
 	}
+
 	out := make([]Social, 0, len(in))
 	seen := map[string]bool{}
+
 	for _, l := range in {
 		hosts, ok := socialHosts[l.Type]
 		link := strings.TrimSpace(l.URL)
 		if !ok || seen[l.Type] || !validURL(link, hosts) {
 			return nil, &app.Err_InvalidRequest
 		}
+
 		seen[l.Type] = true
 		out = append(out, Social{Type: l.Type, URL: link})
 	}
+
 	return out, nil
 }
 
@@ -189,28 +201,34 @@ func validURL(raw string, hosts []string) bool {
 	if raw == "" || utf8.RuneCountInString(raw) > maxURLRunes {
 		return false
 	}
+
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || u.User != nil {
 		return false
 	}
+
 	if hosts == nil {
 		return u.Scheme == "http" || u.Scheme == "https"
 	}
+
 	host := strings.TrimPrefix(strings.ToLower(u.Host), "www.")
 	return u.Scheme == "https" && slices.Contains(hosts, host) && strings.Trim(u.Path, "/") != ""
 }
 
 func toProfile(u repo.TblUser) Profile {
 	socials := []Social{}
+
 	if len(u.Socials) > 0 {
 		if err := json.Unmarshal(u.Socials, &socials); err != nil || socials == nil {
 			socials = []Social{}
 		}
 	}
+
 	timeZone := u.TimeZone
 	if timeZone == "" {
 		timeZone = defaultTimeZone
 	}
+
 	return Profile{
 		Name:       u.Name,
 		Email:      u.Email,

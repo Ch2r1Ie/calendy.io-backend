@@ -20,6 +20,7 @@ func New(local bool, from, accountID, apiToken string) Sender {
 	if local {
 		return &logSender{}
 	}
+
 	return &cloudflareSender{
 		client:    httpx.NewClient(requestTimeout),
 		from:      from,
@@ -65,12 +66,15 @@ func (s *cloudflareSender) Send(ctx context.Context, m Message) error {
 			Attachments: toSendAttachments(m.Attachments),
 		},
 	}
+
 	err := httpx.Do(ctx, s.client, request, &out)
 
 	var statusErr *httpx.StatusError
+
 	if errors.As(err, &statusErr) {
 		_ = json.Unmarshal(statusErr.Body, &out)
 	}
+
 	status := httpx.Status(err)
 	slog.InfoContext(ctx, "email: cloudflare send",
 		slog.Int("status", status),
@@ -81,11 +85,14 @@ func (s *cloudflareSender) Send(ctx context.Context, m Message) error {
 	if status == http.StatusBadRequest {
 		return fmt.Errorf("%w: %w", errSendFailed, ErrRejected)
 	}
+
 	if err != nil {
 		return fmt.Errorf("%w: %v", errSendFailed, err)
 	}
+
 	if !out.Success {
 		return fmt.Errorf("%w: errors %s", errSendFailed, out.errorCodes())
 	}
+
 	return nil
 }

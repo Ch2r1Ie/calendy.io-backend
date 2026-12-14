@@ -49,6 +49,7 @@ func (s *Service) accessToken(ctx context.Context, p provider, conn repo.TblCale
 		if err != nil {
 			return "", err
 		}
+
 		if err := s.repo.UpdateCalendarToken(ctx, conn.UserID, conn.ID, enc, now.UTC()); err != nil {
 			return "", err
 		}
@@ -76,6 +77,7 @@ func (s *Service) tokenFor(userID int64, id string) *accessToken {
 		at = &accessToken{}
 		s.tokens[key] = at
 	}
+
 	return at
 }
 
@@ -91,13 +93,16 @@ func (s *Service) withToken(ctx context.Context, p provider, conn repo.TblCalend
 	if err != nil {
 		return err
 	}
+
 	err = call(token)
 	if !errors.Is(err, calendarapi.ErrUnauthorized) {
 		return err
 	}
+
 	token, err = s.accessToken(ctx, p, conn, true)
 	if err != nil {
 		return err
 	}
+
 	return call(token)
 }

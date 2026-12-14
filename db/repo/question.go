@@ -54,15 +54,19 @@ func NormalizeQuestions(in []Question) (out []Question, ok bool) {
 	if len(in) == 0 {
 		return DefaultQuestions(), true
 	}
+
 	if len(in) > MaxQuestions {
 		return nil, false
 	}
+
 	seen := map[string]bool{}
+
 	for _, q := range in {
 		q.Label = strings.TrimSpace(q.Label)
 		if n := utf8.RuneCountInString(q.Label); n < 1 || n > MaxQuestionLabel || seen[q.ID] {
 			return nil, false
 		}
+
 		switch {
 		case builtIn(q.Type):
 			if q.ID != q.Type {
@@ -75,26 +79,32 @@ func NormalizeQuestions(in []Question) (out []Question, ok bool) {
 		default:
 			return nil, false
 		}
+
 		if q.Type == QuestionName || q.Type == QuestionEmail {
 			q.Required, q.Hidden = true, false
 		}
+
 		if q.Hidden {
 			q.Required = false
 		}
+
 		seen[q.ID] = true
 		out = append(out, q)
 	}
+
 	for _, d := range DefaultQuestions() {
 		if !seen[d.ID] {
 			out = append(out, d)
 		}
 	}
+
 	return notesLast(out), true
 }
 
 func notesLast(in []Question) []Question {
 	out := make([]Question, 0, len(in))
 	var notes []Question
+
 	for _, q := range in {
 		if q.Type == QuestionNotes {
 			notes = append(notes, q)
@@ -102,16 +112,20 @@ func notesLast(in []Question) []Question {
 			out = append(out, q)
 		}
 	}
+
 	return append(out, notes...)
 }
 
 func ParseQuestions(raw []byte) []Question {
 	var qs []Question
+
 	if len(raw) == 0 || json.Unmarshal(raw, &qs) != nil {
 		return DefaultQuestions()
 	}
+
 	if out, ok := NormalizeQuestions(qs); ok {
 		return out
 	}
+
 	return DefaultQuestions()
 }

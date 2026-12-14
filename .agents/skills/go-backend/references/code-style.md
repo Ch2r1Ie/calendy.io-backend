@@ -19,6 +19,17 @@ Templates use a made-up `event_type` feature. Copy the shape, not the fields.
 - `ctx context.Context` is the first parameter of every service, repo and
   client method; take it from `c.Request().Context()` in the handler.
 - Early returns; check `errors.Is(err, X)` cases first, then `if err != nil`.
+- Never build a struct, slice or map literal inside a function call's
+  arguments. Assign it to a named variable first, then pass the variable.
+  The name says what the value is (`payments`, `busy`, `input`, `ids`).
+  Two exceptions: `append(list, T{...})`, where the literal is the new
+  element, and an empty literal such as `struct{}{}`.
+
+  ```go
+  payments := booking.Payments{Accounts: integrationService, Gateway: stripeClient, FrontendURL: cfg.Auth.FrontendURL}
+  busy := []booking.BusyFunc{repository.TimeOffSpans, calendarService.Busy}
+  bookingService := booking.NewService(repository, bookingNotifier, payments, busy, timer)
+  ```
 - A long SQL call puts the query and its args on their own lines.
 - Lengths of user text are counted in runes (`utf8.RuneCountInString`),
   after `strings.TrimSpace`.
@@ -190,13 +201,14 @@ func (s *Service) Create(ctx context.Context, userID string, req CreateRequest) 
 		return EventType{}, &app.Err_InvalidRequest
 	}
 
-	row, err := s.repo.AddEventType(ctx, repo.TblEventType{
+	eventType := repo.TblEventType{
 		UserID:    userID,
 		Title:     title,
 		Slug:      slug,
 		Duration:  req.Duration,
 		CreatedAt: s.now().UTC(),
-	})
+	}
+	row, err := s.repo.AddEventType(ctx, eventType)
 	if errors.Is(err, repo.ErrDuplicate) {
 		return EventType{}, &app.Err_Conflict
 	}
@@ -397,12 +409,13 @@ func New() Client {
 
 func (c *client) FreeBusy(ctx context.Context, token string, req FreeBusyRequest) (FreeBusy, error) {
 	var result freeBusyResponse
-	err := httpx.Do(ctx, c.http, httpx.Request{
+	request := httpx.Request{
 		Method: http.MethodPost,
 		URL:    apiBaseURL + freeBusyPath,
 		Bearer: token,
 		JSON:   toFreeBusyBody(req),
-	}, &result)
+	}
+	err := httpx.Do(ctx, c.http, request, &result)
 	if httpx.Status(err) == http.StatusUnauthorized {
 		return FreeBusy{}, ErrUnauthorized
 	}

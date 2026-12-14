@@ -18,8 +18,10 @@ CREATE TABLE event_types (
     seats_show_attendees boolean NOT NULL DEFAULT false,
     seats_show_availability boolean NOT NULL DEFAULT true,
     questions        jsonb       NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(questions) = 'array'),
+    -- Lengths (minutes) a guest can pick from. [] = the link has one fixed length, duration_minutes.
+    duration_options jsonb       NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(duration_options) = 'array'),
     created_at       timestamptz NOT NULL,
     updated_at       timestamptz NOT NULL,
     UNIQUE (user_id, slug),
-    CHECK ((price_cents = 0) = (currency = '')),
+    CHECK ((price_cents = 0) = (currency = ''))
 );

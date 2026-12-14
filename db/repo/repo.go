@@ -29,10 +29,12 @@ func (r *Repo) with(q querier, inTx bool) *Repo {
 
 func queryOne[T any](ctx context.Context, q querier, scan func(scanner, *T) error, query string, args ...any) (T, error) {
 	var v T
+
 	if err := scan(q.QueryRowContext(ctx, query, args...), &v); err != nil {
 		var zero T
 		return zero, translate(err)
 	}
+
 	return v, nil
 }
 
@@ -41,16 +43,21 @@ func queryAll[T any](ctx context.Context, q querier, scan func(scanner, *T) erro
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 
 	var out []T
+
 	for rows.Next() {
 		var v T
+
 		if err := scan(rows, &v); err != nil {
 			return nil, err
 		}
+
 		out = append(out, v)
 	}
+
 	return out, rows.Err()
 }
 

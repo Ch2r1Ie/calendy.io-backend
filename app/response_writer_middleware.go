@@ -25,6 +25,7 @@ func newWriter(w http.ResponseWriter, meta map[string]string) *Writer {
 func (w *Writer) Write(b []byte) (int, error) {
 	if w.statusCode != http.StatusOK {
 		var resp Response[any]
+
 		if err := json.NewDecoder(bytes.NewReader(b)).Decode(&resp); err != nil {
 			slog.Debug(err.Error())
 		}
@@ -32,14 +33,17 @@ func (w *Writer) Write(b []byte) (int, error) {
 		msg, attrs := serror.DecodeMessage(resp.Message)
 
 		attrs = append(attrs, slog.Int("status-code", w.statusCode))
+
 		for k, v := range w.meta {
 			attrs = append(attrs, slog.String(k, v))
 		}
+
 		if resp.Code != "" {
 			attrs = append(attrs, slog.String("code", resp.Code))
 		}
 
 		level := slog.LevelInfo
+
 		if w.statusCode == http.StatusBadRequest || w.statusCode == http.StatusInternalServerError {
 			level = slog.LevelError
 		}
@@ -54,6 +58,7 @@ func (w *Writer) Write(b []byte) (int, error) {
 			b = bytes.Replace(b, out.Bytes(), []byte(msg), 1)
 		}
 	}
+
 	return w.ResponseWriter.Write(b)
 }
 
@@ -65,6 +70,7 @@ func (w *Writer) WriteHeader(statusCode int) {
 func AutoLoggingMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		meta := map[string]string{}
+
 		if ref := refIDFromContext(c.Request().Context()); ref != "" {
 			meta[string(refIDKey)] = ref
 		}

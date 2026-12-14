@@ -37,9 +37,11 @@ func safeURL(u *url.URL) bool {
 
 func parseCredentials(token string) (Credentials, bool) {
 	var creds Credentials
+
 	if json.Unmarshal([]byte(token), &creds) != nil || creds.Username == "" || creds.Password == "" {
 		return Credentials{}, false
 	}
+
 	return creds, true
 }
 
@@ -47,6 +49,7 @@ func childURL(u *url.URL, name string) string {
 	if !strings.HasSuffix(u.Path, "/") {
 		u.Path += "/"
 	}
+
 	u.Path += name
 	return u.String()
 }
@@ -61,6 +64,7 @@ func (c *client) Refresh(_ context.Context, credentials string) (calendarapi.Tok
 	if _, ok := parseCredentials(credentials); !ok {
 		return calendarapi.Token{}, calendarapi.ErrUnauthorized
 	}
+
 	return calendarapi.Token{AccessToken: credentials, Expiry: c.now().Add(accessTTL)}, nil
 }
 
@@ -83,12 +87,14 @@ func (c *client) request(ctx context.Context, method, endpoint, token, depth, co
 		if len(via) >= maxRedirects || !safeURL(req.URL) {
 			return http.ErrUseLastResponse
 		}
+
 		req.Header.Set("Authorization", via[0].Header.Get("Authorization"))
 		final = req.URL
 		return nil
 	}
 
 	header := map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(creds.Username+":"+creds.Password))}
+
 	if depth != "" {
 		header["Depth"] = depth
 	}
@@ -118,6 +124,7 @@ func (c *client) propfind(ctx context.Context, token, endpoint, depth, request s
 	}
 
 	var out multistatus
+
 	if xml.Unmarshal(data, &out) != nil {
 		return out, nil, errors.New("apple calendar: invalid DAV response")
 	}
@@ -146,6 +153,7 @@ func (c *client) discover(ctx context.Context, token, endpoint, depth, request s
 	}
 
 	found := ""
+
 	for _, r := range p.Responses {
 		for _, v := range r.Propstats {
 			href := pick(v.Prop)
@@ -161,6 +169,7 @@ func (c *client) discover(ctx context.Context, token, endpoint, depth, request s
 	if found == "" {
 		return "", errors.New(missing)
 	}
+
 	return found, nil
 }
 
@@ -182,19 +191,24 @@ func (c *client) Calendars(ctx context.Context, token string) ([]calendarapi.Cal
 
 	out := []calendarapi.Calendar{}
 	defaultFound := false
+
 	for _, r := range list.Responses {
 		var name string
 		isCalendar, writable := false, false
+
 		for _, v := range r.Propstats {
 			if !strings.Contains(v.Status, statusOK) {
 				continue
 			}
+
 			if v.Prop.DisplayName != "" {
 				name = v.Prop.DisplayName
 			}
+
 			if v.Prop.Resource.Calendar != nil {
 				isCalendar = true
 			}
+
 			for _, p := range v.Prop.Privileges.Items {
 				if p.Write != nil || p.All != nil {
 					writable = true
@@ -218,23 +232,28 @@ func (c *client) Calendars(ctx context.Context, token string) ([]calendarapi.Cal
 
 		out = append(out, calendarapi.Calendar{ID: id, Name: name, Color: calendarColor, Primary: primary, Writable: writable})
 	}
+
 	return out, nil
 }
 
 func (c *client) FreeBusy(ctx context.Context, token string, ids []string, from, to time.Time) ([]calendarapi.Interval, error) {
 	out := []calendarapi.Interval{}
+
 	for _, id := range ids {
 		body := fmt.Sprintf(freeBusyQuery, from.UTC().Format(icsTime), to.UTC().Format(icsTime))
 		data, _, err := c.request(ctx, "REPORT", id, token, "1", xmlContent, []byte(body))
 		if err != nil {
 			return nil, err
 		}
+
 		intervals, err := parseFreeBusy(string(data))
 		if err != nil {
 			return nil, err
 		}
+
 		out = append(out, intervals...)
 	}
+
 	return out, nil
 }
 
@@ -249,6 +268,7 @@ func (c *client) InsertEvent(ctx context.Context, token, id string, ev calendara
 	for i := range lines {
 		lines[i] = ics.Fold(lines[i])
 	}
+
 	content := strings.Join(lines, "\r\n") + "\r\n"
 
 	eventID := uid + icsExtension
@@ -256,6 +276,7 @@ func (c *client) InsertEvent(ctx context.Context, token, id string, ev calendara
 	if err != nil {
 		return calendarapi.Created{}, err
 	}
+
 	return calendarapi.Created{ID: eventID}, nil
 }
 
@@ -264,6 +285,7 @@ func (c *client) DeleteEvent(ctx context.Context, token, id, eventID string) err
 	if err != nil || !safeURL(u) || strings.ContainsAny(eventID, "/?#") || eventID == "" {
 		return errors.New("apple calendar: invalid event")
 	}
+
 	_, _, err = c.request(ctx, http.MethodDelete, childURL(u, eventID), token, "", "", nil)
 	return err
 }
@@ -273,9 +295,11 @@ func parseFreeBusy(raw string) ([]calendarapi.Interval, error) {
 	raw = strings.ReplaceAll(raw, "\r\n\t", "")
 	raw = strings.ReplaceAll(raw, "\r\n", "\n")
 	out := []calendarapi.Interval{}
+
 	if !strings.Contains(raw, "BEGIN:VFREEBUSY") || !strings.Contains(raw, "END:VFREEBUSY") {
 		return nil, errors.New("apple calendar: invalid free-busy response")
 	}
+
 	for _, line := range strings.Split(raw, "\n") {
 		head, body, ok := strings.Cut(line, ":")
 		if !ok || !strings.HasPrefix(strings.ToUpper(head), "FREEBUSY") {
@@ -298,11 +322,13 @@ func parseFreeBusy(raw string) ([]calendarapi.Interval, error) {
 			}
 
 			var end time.Time
+
 			if strings.HasPrefix(endText, "P") {
 				dur, err := parseDuration(endText)
 				if err != nil {
 					return nil, err
 				}
+
 				end = start.Add(dur)
 			} else {
 				end, err = time.Parse(icsTime, endText)
@@ -318,6 +344,7 @@ func parseFreeBusy(raw string) ([]calendarapi.Interval, error) {
 			out = append(out, calendarapi.Interval{Start: start, End: end})
 		}
 	}
+
 	return out, nil
 }
 
@@ -349,6 +376,7 @@ func parseDuration(value string) (time.Duration, error) {
 
 		number = ""
 		var unit time.Duration
+
 		switch {
 		case r == 'W':
 			unit = 7 * 24 * time.Hour
@@ -363,7 +391,9 @@ func parseDuration(value string) (time.Duration, error) {
 		default:
 			return 0, errors.New("apple calendar: invalid duration")
 		}
+
 		total += time.Duration(n) * unit
+
 		if total > maxDuration {
 			return 0, errors.New("apple calendar: duration too long")
 		}

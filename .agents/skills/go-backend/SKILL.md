@@ -47,6 +47,10 @@ goes and how it is written.
 10. **No `_test.go` files unless asked.** The interfaces and `now` injection
     exist so tests are easy when they are asked for (see
     `references/code-style.md`, Tests).
+11. **Name a value before passing it.** A struct, slice or map literal is
+    assigned to a named variable first and the variable is passed; never
+    build one inside a call's arguments (`append` elements and empty literals like `struct{}{}` excepted). See
+    `references/code-style.md`, General.
 
 ## Adding an endpoint or feature
 

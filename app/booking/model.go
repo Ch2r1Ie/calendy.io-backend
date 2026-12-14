@@ -77,8 +77,9 @@ type ReasonRequest struct {
 }
 
 type SlotsRequest struct {
-	From string `query:"from"`
-	To   string `query:"to"`
+	From     string `query:"from"`
+	To       string `query:"to"`
+	Duration int    `query:"duration"`
 }
 
 type SlotsResponse struct {
@@ -96,6 +97,7 @@ type BookRequest struct {
 	Guests   []string          `json:"guests"`
 	TimeZone string            `json:"timeZone"`
 	Location string            `json:"location"`
+	Duration int               `json:"duration"`
 }
 
 type BookResponse struct {
@@ -164,6 +166,7 @@ type PublicEventType struct {
 	Slug            string          `json:"slug"`
 	Description     string          `json:"description"`
 	DurationMinutes int             `json:"durationMinutes"`
+	DurationOptions []int           `json:"durationOptions"`
 	Location        string          `json:"location"`
 	LocationAddress string          `json:"locationAddress"`
 	LocationOptions []string        `json:"locationOptions"`

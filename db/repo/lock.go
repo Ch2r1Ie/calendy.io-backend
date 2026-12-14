@@ -23,11 +23,13 @@ func (r *Repo) Transaction(ctx context.Context, fn func(*Repo) error) (err error
 	if err != nil {
 		return err
 	}
+
 	defer func() {
 		if p := recover(); p != nil {
 			_ = tx.Rollback()
 			panic(p)
 		}
+
 		if err != nil {
 			_ = tx.Rollback()
 		}
@@ -36,5 +38,6 @@ func (r *Repo) Transaction(ctx context.Context, fn func(*Repo) error) (err error
 	if err = fn(r.with(tx, true)); err != nil {
 		return translate(err)
 	}
+
 	return tx.Commit()
 }

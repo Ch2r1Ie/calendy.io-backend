@@ -50,6 +50,7 @@ func (r *Repo) DeleteUser(ctx context.Context, id int64, deleteIdentity func(con
 		if err := affectedOne(tx.q.ExecContext(ctx, "DELETE FROM users WHERE id = $1", id)); err != nil {
 			return err
 		}
+
 		return deleteIdentity(ctx)
 	})
 }

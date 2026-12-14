@@ -48,9 +48,11 @@ type apiError struct {
 
 func (r sendResponse) errorCodes() string {
 	parts := make([]string, 0, len(r.Errors))
+
 	for _, e := range r.Errors {
 		parts = append(parts, strconv.Itoa(e.Code)+" "+e.Message)
 	}
+
 	return strings.Join(parts, ", ")
 }
 
@@ -58,7 +60,9 @@ func toSendAttachments(in []Attachment) []sendAttachment {
 	if len(in) == 0 {
 		return nil
 	}
+
 	out := make([]sendAttachment, 0, len(in))
+
 	for _, a := range in {
 		out = append(out, sendAttachment{
 			Content:     base64.StdEncoding.EncodeToString(a.Content),
@@ -67,5 +71,6 @@ func toSendAttachments(in []Attachment) []sendAttachment {
 			Disposition: dispositionAttachment,
 		})
 	}
+
 	return out
 }

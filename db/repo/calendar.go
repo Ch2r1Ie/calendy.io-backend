@@ -95,6 +95,7 @@ func (r *Repo) ReplaceConnectedCalendars(ctx context.Context, userID, connection
 				return translate(err)
 			}
 		}
+
 		return nil
 	})
 }
@@ -118,6 +119,7 @@ func (r *Repo) DeleteCalendarConnection(ctx context.Context, userID int64, provi
 		if err := tx.DeleteUserBookingCalendarEvents(ctx, userID, provider); err != nil {
 			return err
 		}
+
 		return affectedOne(tx.q.ExecContext(ctx,
 			"DELETE FROM calendar_connections WHERE user_id = $1 AND provider = $2",
 			userID, provider,
@@ -131,6 +133,7 @@ func (r *Repo) CalendarAccountInUse(ctx context.Context, provider, accountSubjec
 		"SELECT EXISTS (SELECT 1 FROM calendar_connections WHERE provider = $1 AND account_subject = $2)",
 		provider, accountSubject,
 	).Scan(&inUse)
+
 	return inUse, err
 }
 

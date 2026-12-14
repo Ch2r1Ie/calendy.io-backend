@@ -74,22 +74,26 @@ func New(p Provider) MeetingClient {
 
 func Providers(zoom, teams, stripe Credentials) map[string]Client {
 	out := map[string]Client{}
+
 	if zoom.complete() {
 		zoomProvider := Provider{ID: providerZoom, ClientID: zoom.ClientID, ClientSecret: zoom.ClientSecret, RedirectURL: zoom.RedirectURL,
 			AuthURL: "https://zoom.us/oauth/authorize", TokenURL: "https://zoom.us/oauth/token", ProfileURL: "https://api.zoom.us/v2/users/me", AuthStyle: oauth2.AuthStyleInHeader}
 		out[providerZoom] = New(zoomProvider)
 	}
+
 	if teams.complete() {
 		teamsProvider := Provider{ID: providerTeams, ClientID: teams.ClientID, ClientSecret: teams.ClientSecret, RedirectURL: teams.RedirectURL,
 			AuthURL: "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize", TokenURL: "https://login.microsoftonline.com/organizations/oauth2/v2.0/token",
 			ProfileURL: "https://graph.microsoft.com/v1.0/me", Scopes: []string{"User.Read", "OnlineMeetings.ReadWrite", "offline_access"}, AuthStyle: oauth2.AuthStyleInParams, PKCE: true}
 		out[providerTeams] = New(teamsProvider)
 	}
+
 	if stripe.complete() {
 		stripeProvider := Provider{ID: providerStripe, ClientID: stripe.ClientID, ClientSecret: stripe.ClientSecret, RedirectURL: stripe.RedirectURL,
 			AuthURL: "https://connect.stripe.com/oauth/authorize", TokenURL: "https://connect.stripe.com/oauth/token", Scopes: []string{"read_write"}, AuthStyle: oauth2.AuthStyleInParams}
 		out[providerStripe] = New(stripeProvider)
 	}
+
 	return out
 }
 
@@ -101,9 +105,11 @@ func (c *client) AuthURL(state, verifier string) (string, error) {
 	if c.provider.ClientID == "" || c.provider.ClientSecret == "" || c.provider.RedirectURL == "" {
 		return "", errProvider
 	}
+
 	if c.provider.PKCE {
 		return c.oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier)), nil
 	}
+
 	return c.oauth.AuthCodeURL(state), nil
 }
 
@@ -112,25 +118,31 @@ func (c *client) Exchange(ctx context.Context, code, verifier string) (Grant, er
 	if err != nil || token.AccessToken == "" {
 		return Grant{}, errProvider
 	}
+
 	if c.provider.ID == providerTeams {
 		scope, _ := token.Extra("scope").(string)
 		if !strings.Contains(strings.ToLower(scope), teamsMeetingScope) {
 			return Grant{}, errProvider
 		}
 	}
+
 	grant := Grant{AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, Expiry: token.Expiry}
+
 	if c.provider.ID == providerStripe {
 		grant.AccountID, _ = token.Extra("stripe_user_id").(string)
 		grant.AccountName = grant.AccountID
 	} else if err := c.loadProfile(ctx, &grant); err != nil {
 		return Grant{}, err
 	}
+
 	if grant.AccountID == "" || len(grant.AccountID) > maxAccountIDLen || len(grant.AccountName) > maxAccountNameLen {
 		return Grant{}, errProvider
 	}
+
 	if c.provider.ID != providerStripe && grant.RefreshToken == "" {
 		return Grant{}, errProvider
 	}
+
 	return grant, nil
 }
 
@@ -138,6 +150,7 @@ func (c *client) exchangeToken(ctx context.Context, code, verifier string) (*oau
 	if !c.provider.PKCE {
 		verifier = ""
 	}
+
 	return httpx.Exchange(ctx, c.http, c.oauth, code, verifier)
 }
 
@@ -149,17 +162,21 @@ func (c *client) loadProfile(ctx context.Context, grant *Grant) error {
 		Principal   string `json:"userPrincipalName"`
 		DisplayName string `json:"displayName"`
 	}
+
 	request := httpx.Request{Method: http.MethodGet, URL: c.provider.ProfileURL, Bearer: grant.AccessToken}
 	if err := httpx.Do(ctx, c.http, request, &account); err != nil {
 		return errProvider
 	}
+
 	grant.AccountID = account.ID
+
 	for _, name := range []string{account.Email, account.Mail, account.Principal, account.DisplayName} {
 		if name != "" {
 			grant.AccountName = name
 			break
 		}
 	}
+
 	return nil
 }
 
@@ -167,15 +184,19 @@ func (c *client) Refresh(ctx context.Context, grant Grant) (Grant, error) {
 	if grant.RefreshToken == "" {
 		return Grant{}, errProvider
 	}
+
 	token, err := httpx.Refresh(ctx, c.http, c.oauth, grant.RefreshToken)
 	if err != nil || token.AccessToken == "" {
 		return Grant{}, errProvider
 	}
+
 	grant.AccessToken = token.AccessToken
 	grant.Expiry = token.Expiry
+
 	if token.RefreshToken != "" {
 		grant.RefreshToken = token.RefreshToken
 	}
+
 	return grant, nil
 }
 
@@ -184,22 +205,28 @@ func (c *client) CreateMeeting(ctx context.Context, token string, m Meeting) (Cr
 	if !ok || !m.End.After(m.Start) || strings.TrimSpace(m.Title) == "" {
 		return CreatedMeeting{}, errProvider
 	}
+
 	var data map[string]any
+
 	if err := c.meetingRequest(ctx, http.MethodPost, api.createURL, token, api.createBody(m), &data); err != nil {
 		return CreatedMeeting{}, err
 	}
+
 	var id string
+
 	switch v := data["id"].(type) {
 	case string:
 		id = v
 	case float64:
 		id = strconv.FormatFloat(v, 'f', -1, 64)
 	}
+
 	address, _ := data[api.joinField].(string)
 	parsed, err := url.Parse(address)
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || id == "" {
 		return CreatedMeeting{}, errProvider
 	}
+
 	return CreatedMeeting{ID: id, URL: address}, nil
 }
 
@@ -208,6 +235,7 @@ func (c *client) DeleteMeeting(ctx context.Context, token, id string) error {
 	if !ok || id == "" || len(id) > maxMeetingIDLen {
 		return errProvider
 	}
+
 	return c.meetingRequest(ctx, http.MethodDelete, api.deleteURL+url.PathEscape(id), token, nil, nil)
 }
 
@@ -215,11 +243,13 @@ func (c *client) meetingRequest(ctx context.Context, method, endpoint, token str
 	request := httpx.Request{Method: method, URL: endpoint, Bearer: token, JSON: body}
 	err := httpx.Do(ctx, c.http, request, out)
 	status := httpx.Status(err)
+
 	switch {
 	case err == nil, method == http.MethodDelete && status == http.StatusNotFound:
 		return nil
 	case status != 0:
 		return fmt.Errorf("%w: HTTP %d", errProvider, status)
 	}
+
 	return errProvider
 }

@@ -58,7 +58,7 @@ pick statuses per error. Add new codes to this table when you add them to
   - `POST /api/x/:id` update
   - `POST /api/x/:id/delete` delete
   - `POST /api/x/:id/<verb>` other actions (`/cancel`, `/confirm`,
-    `/decline`, `/charge`)
+    `/decline`)
 - Middleware order on a route: `BodyLimit` first (POST only), then auth,
   then membership/role:
   `e.POST("/api/x", h.Create, middleware.BodyLimit("8K"), requireAuth)`.

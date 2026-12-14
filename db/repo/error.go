@@ -20,6 +20,7 @@ var (
 
 func translate(err error) error {
 	var pgErr *pgconn.PgError
+
 	switch {
 	case err == nil:
 		return nil
@@ -36,12 +37,15 @@ func affectedOne(res sql.Result, err error) error {
 	if err != nil {
 		return translate(err)
 	}
+
 	n, err := res.RowsAffected()
 	if err != nil {
 		return err
 	}
+
 	if n == 0 {
 		return ErrNotFound
 	}
+
 	return nil
 }

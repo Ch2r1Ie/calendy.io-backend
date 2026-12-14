@@ -55,6 +55,7 @@ func (s *Service) List(ctx context.Context, userID int64, req ListRequest) (List
 	if !listTabs[req.Tab] {
 		return ListResponse{}, &app.Err_InvalidRequest
 	}
+
 	s.expireUnpaid(ctx)
 	q := repo.BookingQuery{
 		Tab:        req.Tab,
@@ -62,11 +63,13 @@ func (s *Service) List(ctx context.Context, userID int64, req ListRequest) (List
 		Limit:      listPageSize + 1,
 		Descending: req.Tab == repo.BookingTabPast || req.Tab == repo.BookingTabCanceled,
 	}
+
 	if req.Cursor != "" {
 		start, id, ok := parseCursor(req.Cursor)
 		if !ok {
 			return ListResponse{}, &app.Err_InvalidRequest
 		}
+
 		q.AfterStart, q.AfterID = &start, id
 	}
 
@@ -74,12 +77,15 @@ func (s *Service) List(ctx context.Context, userID int64, req ListRequest) (List
 	if err != nil {
 		return ListResponse{}, err
 	}
+
 	next := ""
+
 	if len(rows) > listPageSize {
 		rows = rows[:listPageSize]
 		last := rows[len(rows)-1].Booking
 		next = strconv.FormatInt(last.StartAt.UnixNano(), 10) + "." + strconv.FormatInt(last.ID, 10)
 	}
+
 	return s.toList(ctx, userID, rows, next)
 }
 
@@ -88,16 +94,19 @@ func (s *Service) Range(ctx context.Context, userID int64, req RangeRequest) (Li
 	if err != nil {
 		return ListResponse{}, err
 	}
+
 	query := repo.BookingQuery{
 		Tab:   repo.BookingTabRange,
 		From:  from,
 		To:    to,
 		Limit: rangeLimit,
 	}
+
 	rows, err := s.bookings.HostBookings(ctx, userID, query)
 	if err != nil {
 		return ListResponse{}, err
 	}
+
 	return s.toList(ctx, userID, rows, "")
 }
 
@@ -123,9 +132,11 @@ func (s *Service) changeStatus(ctx context.Context, userID, id int64, reason, ne
 	if errors.Is(err, repo.ErrNotFound) {
 		return Booking{}, &app.Err_NotFound
 	}
+
 	if err != nil {
 		return Booking{}, err
 	}
+
 	now := s.now().UTC()
 	b := current.Booking
 	if b.Status == repo.BookingCanceled || !b.EndAt.After(now) || (need != "" && b.Status != need) {
@@ -136,13 +147,16 @@ func (s *Service) changeStatus(ctx context.Context, userID, id int64, reason, ne
 	if errors.Is(err, repo.ErrNotFound) {
 		return Booking{}, &app.Err_Conflict
 	}
+
 	if err != nil {
 		return Booking{}, err
 	}
+
 	if to == repo.BookingCanceled {
 		if b.Status != repo.BookingAwaitingPay {
 			s.notifier.BookingCanceledByHost(ctx, b.UID)
 		}
+
 		s.releaseOnCancel(ctx, b)
 		s.releaseBooking(ctx, b)
 	}
@@ -151,19 +165,24 @@ func (s *Service) changeStatus(ctx context.Context, userID, id int64, reason, ne
 	if err != nil {
 		return Booking{}, err
 	}
+
 	return s.one(ctx, userID, updated)
 }
 
 func (s *Service) toList(ctx context.Context, userID int64, rows []repo.BookingView, next string) (ListResponse, error) {
 	ids := make([]int64, 0, len(rows))
+
 	for _, r := range rows {
 		ids = append(ids, r.Booking.ID)
 	}
+
 	names, err := s.bookings.BookingHosts(ctx, ids)
 	if err != nil {
 		return ListResponse{}, err
 	}
+
 	hosts := make(map[int64][]BookingHost, len(rows))
+
 	for _, n := range names {
 		hosts[n.BookingID] = append(hosts[n.BookingID], BookingHost{Name: app.DisplayName(n.Name, n.Email), IsMe: n.UserID == userID})
 	}
@@ -172,19 +191,25 @@ func (s *Service) toList(ctx context.Context, userID int64, rows []repo.BookingV
 	if err != nil {
 		return ListResponse{}, err
 	}
+
 	paid := make(map[int64]repo.TblPayment, len(payments))
+
 	for _, p := range payments {
 		paid[p.BookingID] = p
 	}
 
 	out := make([]Booking, 0, len(rows))
+
 	for _, r := range rows {
 		item := toBooking(r, hosts[r.Booking.ID])
+
 		if p, ok := paid[r.Booking.ID]; ok {
 			item.Payment = toPaymentInfo(p, false)
 		}
+
 		out = append(out, item)
 	}
+
 	return ListResponse{Bookings: out, NextCursor: next}, nil
 }
 
@@ -194,6 +219,7 @@ func (s *Service) one(ctx context.Context, userID int64, v repo.BookingView) (Bo
 	if err != nil {
 		return Booking{}, err
 	}
+
 	return list.Bookings[0], nil
 }
 
@@ -212,15 +238,19 @@ func toBooking(v repo.BookingView, hosts []BookingHost) Booking {
 		CancelReason: b.CancelReason,
 		Hosts:        hosts,
 	}
+
 	if out.Hosts == nil {
 		out.Hosts = []BookingHost{}
 	}
+
 	if b.EventTypeID != nil && v.LinkSlug != "" {
 		out.Link = &BookingLink{ID: strconv.FormatInt(*b.EventTypeID, 10), Slug: v.LinkSlug}
 	}
+
 	if v.Location != "" {
 		out.Location = &GuestLocation{Kind: v.Location, Address: v.LocationAddress, URL: v.JoinURL()}
 	}
+
 	return out
 }
 
@@ -229,26 +259,32 @@ func parseCursor(c string) (time.Time, int64, bool) {
 	if !ok {
 		return time.Time{}, 0, false
 	}
+
 	nanos, err1 := strconv.ParseInt(a, 10, 64)
 	id, err2 := strconv.ParseInt(b, 10, 64)
 	if err1 != nil || err2 != nil || id <= 0 {
 		return time.Time{}, 0, false
 	}
+
 	return time.Unix(0, nanos).UTC(), id, true
 }
 
 func parseAnswers(raw []byte) []repo.Answer {
 	out := []repo.Answer{}
+
 	if len(raw) > 0 {
 		_ = json.Unmarshal(raw, &out)
 	}
+
 	return out
 }
 
 func parseGuests(raw []byte) []string {
 	out := []string{}
+
 	if len(raw) > 0 {
 		_ = json.Unmarshal(raw, &out)
 	}
+
 	return out
 }

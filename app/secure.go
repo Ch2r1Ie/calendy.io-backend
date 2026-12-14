@@ -38,6 +38,7 @@ func Encrypt(key, plaintext []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	nonce := randomBytes(gcm.NonceSize())
 	return gcm.Seal(nonce, nonce, plaintext, nil), nil
 }
@@ -47,14 +48,17 @@ func Decrypt(key, data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	if len(data) < gcm.NonceSize() {
 		return nil, ErrDecrypt
 	}
+
 	nonce, sealed := data[:gcm.NonceSize()], data[gcm.NonceSize():]
 	plaintext, err := gcm.Open(nil, nonce, sealed, nil)
 	if err != nil {
 		return nil, ErrDecrypt
 	}
+
 	return plaintext, nil
 }
 
@@ -63,5 +67,6 @@ func newGCM(key []byte) (cipher.AEAD, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return cipher.NewGCM(block)
 }

@@ -22,6 +22,7 @@ func (h *Handler) Bookings(c echo.Context) error {
 	userID := middleware.UserID(c)
 
 	var req Request
+
 	if err := (&echo.DefaultBinder{}).BindQueryParams(c, &req); err != nil {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}

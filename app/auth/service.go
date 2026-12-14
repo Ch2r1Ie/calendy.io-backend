@@ -29,6 +29,7 @@ func (s *Service) Session(ctx context.Context, userID int64, pending, verified b
 	}
 
 	methods := []string{}
+
 	if pending || verified {
 		methods = append(methods, methodTOTP)
 	}
@@ -58,5 +59,6 @@ func initials(name, email string) string {
 			return string(unicode.ToUpper(r))
 		}
 	}
+
 	return ""
 }

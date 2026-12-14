@@ -100,9 +100,11 @@ func (k *Key) UnmarshalText(text []byte) error {
 	if err != nil {
 		return fmt.Errorf("config: key is not base64: %w", err)
 	}
+
 	if len(b) != keyBytes {
 		return fmt.Errorf("config: key must be %d bytes, got %d", keyBytes, len(b))
 	}
+
 	*k = b
 	return nil
 }
@@ -119,6 +121,7 @@ func C() Config {
 		if err != nil {
 			log.Fatal(err)
 		}
+
 		config.Calendar.GoogleEnabled = config.Google.ClientID != "" &&
 			config.Google.ClientSecret != "" &&
 			config.Calendar.GoogleRedirectURL != "" &&

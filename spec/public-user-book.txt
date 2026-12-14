@@ -21,7 +21,7 @@ Errors from the service are HTTP 500 with their code:
 
 FLOW
 
-  Body: {start, name, email, phone, notes, answers, guests, timeZone, location?}
+  Body: {start, name, email, phone, notes, answers, guests, timeZone, location?, duration?}
         (not JSON -> HTTP 400 1001)
   start RFC 3339; name trimmed 1..100 characters; email a valid address;
   notes trimmed, at most 1000 characters; timeZone a known IANA zone, not
@@ -37,6 +37,9 @@ FLOW
     short, long  answers[question id] trimmed, at most 1000 characters;
              required and empty -> 1001; hidden -> ignored
   guests are only read when the link has a guests question
+  duration   optional minutes; omitted or 0 = the link's durationMinutes, else it must be that or one
+             of the link's durationOptions (public-user-slots.txt)               -> 1001
+             The booking runs start .. start + duration, and start must be a slot start for that length.
   user and link as in public-user-link.txt                     -> 1010
        |
        v
@@ -51,7 +54,7 @@ FLOW
        v
   one transaction (repo AddBooking):
     lock the host's users row
-    same link + start + guest email already booked (not canceled)
+    same link + start + end + guest email already booked (not canceled)
        -> return that booking again (retries are safe, nothing is re-sent)
     the host has a booking that overlaps                        -> 1017
     INSERT bookings (event_type_id = the link, status accepted, random uid)

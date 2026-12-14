@@ -54,10 +54,12 @@ func (s *Service) Busy(ctx context.Context, userIDs []int64, from, to time.Time)
 			out = append(out, repo.Busy{UserID: userID, StartAt: sp.Start, EndAt: sp.End})
 		}
 	}
+
 	for _, userID := range ids {
 		if userID <= 0 {
 			continue
 		}
+
 		key := busyKey{userID: userID, from: bucketFrom.Unix(), to: bucketTo.Unix()}
 		if cached, ok := s.cachedBusy(key); ok {
 			mu.Lock()
@@ -68,6 +70,7 @@ func (s *Service) Busy(ctx context.Context, userIDs []int64, from, to time.Time)
 
 		wg.Add(1)
 		sem <- struct{}{}
+
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
@@ -75,27 +78,34 @@ func (s *Service) Busy(ctx context.Context, userIDs []int64, from, to time.Time)
 			spans, failed, err := s.userBusy(ctx, userID, bucketFrom, bucketTo)
 			mu.Lock()
 			defer mu.Unlock()
+
 			if failed || err != nil {
 				failures++
 			}
+
 			if err != nil {
 				strict = true
 				return
 			}
+
 			if !failed {
 				s.cacheBusy(key, spans)
 			}
+
 			add(userID, spans)
 		}()
 	}
+
 	wg.Wait()
 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	if strict {
 		return nil, &app.Err_Technical
 	}
+
 	if failures > 0 {
 		slog.WarnContext(ctx, "calendar: busy lookup failed for "+strconv.Itoa(failures)+" of "+strconv.Itoa(len(ids))+" users, treated as free")
 	}
@@ -104,6 +114,7 @@ func (s *Service) Busy(ctx context.Context, userIDs []int64, from, to time.Time)
 		if c := cmp.Compare(a.UserID, b.UserID); c != 0 {
 			return c
 		}
+
 		return a.StartAt.Compare(b.StartAt)
 	})
 	return out, nil
@@ -118,21 +129,26 @@ func (s *Service) userBusy(ctx context.Context, userID int64, from, to time.Time
 
 	var spans []app.Span
 	failed := false
+
 	for _, conn := range conns {
 		p, ok := s.provider(conn.Provider)
 		if !ok || conn.Status != repo.CalendarStatusOK {
 			continue
 		}
+
 		got, err := s.connectionBusy(ctx, p, conn, from, to)
 		if err != nil {
 			if p.failClosed {
 				return nil, true, err
 			}
+
 			failed = true
 			continue
 		}
+
 		spans = append(spans, got...)
 	}
+
 	return app.MergeSpans(spans), failed, nil
 }
 
@@ -141,12 +157,15 @@ func (s *Service) connectionBusy(ctx context.Context, p provider, conn repo.TblC
 	if err != nil {
 		return nil, err
 	}
+
 	ids := make([]string, 0, len(cals))
+
 	for _, cal := range cals {
 		if cal.CheckConflicts {
 			ids = append(ids, cal.CalendarID)
 		}
 	}
+
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -155,28 +174,35 @@ func (s *Service) connectionBusy(ctx context.Context, p provider, conn repo.TblC
 	defer cancel()
 
 	var spans []app.Span
+
 	for start := from; start.Before(to); start = start.Add(busyChunk) {
 		end := start.Add(busyChunk)
 		if end.After(to) {
 			end = to
 		}
+
 		err := s.withToken(cctx, p, conn, func(token string) error {
 			got, err := p.client.FreeBusy(cctx, token, ids, start, end)
 			if err != nil {
 				return err
 			}
+
 			for _, iv := range got {
 				spans = append(spans, app.Span{Start: iv.Start, End: iv.End})
 			}
+
 			return nil
 		})
+
 		if errors.Is(err, calendarapi.ErrUnauthorized) {
 			s.markReconnect(ctx, conn)
 		}
+
 		if err != nil {
 			return nil, err
 		}
 	}
+
 	return spans, nil
 }
 
@@ -187,6 +213,7 @@ func (s *Service) cachedBusy(key busyKey) ([]app.Span, bool) {
 	if !ok || !s.now().Before(e.expires) {
 		return nil, false
 	}
+
 	return e.spans, true
 }
 
@@ -194,22 +221,26 @@ func (s *Service) cacheBusy(key busyKey, spans []app.Span) {
 	s.busyMu.Lock()
 	defer s.busyMu.Unlock()
 	now := s.now()
+
 	if len(s.busy) >= busyCacheMax {
 		for k, e := range s.busy {
 			if !now.Before(e.expires) {
 				delete(s.busy, k)
 			}
 		}
+
 		if len(s.busy) >= busyCacheMax {
 			clear(s.busy)
 		}
 	}
+
 	s.busy[key] = busyEntry{spans: spans, expires: now.Add(busyCacheTTL)}
 }
 
 func (s *Service) forgetBusy(userID int64) {
 	s.busyMu.Lock()
 	defer s.busyMu.Unlock()
+
 	for k := range s.busy {
 		if k.userID == userID {
 			delete(s.busy, k)
@@ -223,6 +254,7 @@ func (s *Service) BusyBlocks(ctx context.Context, userID int64, req BusyBlocksRe
 	if fromErr != nil || toErr != nil || !to.After(from) || to.Sub(from) > blocksMaxRange {
 		return BusyBlocksResponse{}, &app.Err_InvalidRequest
 	}
+
 	from, to = from.UTC(), to.UTC()
 
 	conns, err := s.repo.CalendarConnections(ctx, userID)
@@ -231,18 +263,22 @@ func (s *Service) BusyBlocks(ctx context.Context, userID int64, req BusyBlocksRe
 	}
 
 	out := BusyBlocksResponse{Blocks: []BusyBlock{}}
+
 	for _, conn := range conns {
 		p, ok := s.provider(conn.Provider)
 		if !ok || conn.Status != repo.CalendarStatusOK {
 			continue
 		}
+
 		blocks, err := s.connectionBlocks(ctx, p, conn, from, to)
 		if err != nil {
 			out.Incomplete = true
 			continue
 		}
+
 		out.Blocks = append(out.Blocks, blocks...)
 	}
+
 	slices.SortFunc(out.Blocks, func(a, b BusyBlock) int { return cmp.Compare(a.Start, b.Start) })
 	return out, nil
 }
@@ -254,17 +290,21 @@ func (s *Service) connectionBlocks(ctx context.Context, p provider, conn repo.Tb
 	}
 
 	var blocks []BusyBlock
+
 	for _, cal := range cals {
 		if !cal.CheckConflicts {
 			continue
 		}
+
 		spans, err := s.calendarBusy(ctx, p, conn, cal.CalendarID, from, to)
 		if errors.Is(err, calendarapi.ErrUnauthorized) {
 			s.markReconnect(ctx, conn)
 		}
+
 		if err != nil {
 			return nil, err
 		}
+
 		for _, sp := range app.ClipSpans(spans, from, to) {
 			block := BusyBlock{
 				Start:    sp.Start.UTC().Format(time.RFC3339),
@@ -273,9 +313,11 @@ func (s *Service) connectionBlocks(ctx context.Context, p provider, conn repo.Tb
 				Color:    cal.Color,
 				Provider: conn.Provider,
 			}
+
 			blocks = append(blocks, block)
 		}
 	}
+
 	return blocks, nil
 }
 
@@ -285,24 +327,30 @@ func (s *Service) calendarBusy(ctx context.Context, p provider, conn repo.TblCal
 
 	ids := []string{calendarID}
 	var spans []app.Span
+
 	for start := from; start.Before(to); start = start.Add(busyChunk) {
 		end := start.Add(busyChunk)
 		if end.After(to) {
 			end = to
 		}
+
 		err := s.withToken(cctx, p, conn, func(token string) error {
 			got, err := p.client.FreeBusy(cctx, token, ids, start, end)
 			if err != nil {
 				return err
 			}
+
 			for _, iv := range got {
 				spans = append(spans, app.Span{Start: iv.Start, End: iv.End})
 			}
+
 			return nil
 		})
+
 		if err != nil {
 			return nil, err
 		}
 	}
+
 	return app.MergeSpans(spans), nil
 }

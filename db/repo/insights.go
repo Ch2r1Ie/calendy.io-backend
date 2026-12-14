@@ -30,6 +30,7 @@ func (r *Repo) InsightsTotals(ctx context.Context, s InsightsScope, from, to, no
 			" FROM bookings b WHERE "+where+" AND b.start_at >= $2 AND b.start_at < $3",
 		id, from, to, now,
 	).Scan(&t.Bookings, &t.Completed, &t.Upcoming, &t.Canceled, &t.AverageMinutes)
+
 	return t, err
 }
 

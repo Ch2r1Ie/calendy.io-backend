@@ -24,6 +24,7 @@ func NewPerPathRateLimiter(cfg config.RateLimit) echo.MiddlewareFunc {
 		Burst:     cfg.Burst,
 		ExpiresIn: cfg.ExpiresIn,
 	}
+
 	store := middleware.NewRateLimiterMemoryStoreWithConfig(storeConfig)
 
 	limiterConfig := middleware.RateLimiterConfig{
@@ -36,6 +37,7 @@ func NewPerPathRateLimiter(cfg config.RateLimit) echo.MiddlewareFunc {
 			if path == "" {
 				path = c.Request().URL.Path
 			}
+
 			return path + "|" + c.RealIP(), nil
 		},
 		BeforeFunc: func(c echo.Context) {
@@ -50,6 +52,7 @@ func NewPerPathRateLimiter(cfg config.RateLimit) echo.MiddlewareFunc {
 			return tooManyRequests(c)
 		},
 	}
+
 	return middleware.RateLimiterWithConfig(limiterConfig)
 }
 

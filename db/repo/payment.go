@@ -47,9 +47,11 @@ func (r *Repo) AddPayment(ctx context.Context, p TblPayment) (TblPayment, error)
 			" VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9) RETURNING id",
 		p.BookingID, p.UserID, p.StripeAccountID, p.CheckoutSessionID, p.CheckoutURL, p.AmountCents, p.Currency, p.Status, p.CreatedAt,
 	).Scan(&p.ID)
+
 	if err != nil {
 		return TblPayment{}, translate(err)
 	}
+
 	p.UpdatedAt = p.CreatedAt
 	return p, nil
 }
@@ -66,6 +68,7 @@ func (r *Repo) PaymentsByBookings(ctx context.Context, bookingIDs []int64) ([]Tb
 	if len(bookingIDs) == 0 {
 		return nil, nil
 	}
+
 	return queryAll(ctx, r.q, scanPayment, "SELECT "+paymentColumns+" FROM payments WHERE booking_id = ANY($1)", bookingIDs)
 }
 
@@ -78,14 +81,17 @@ func (r *Repo) CompletePayment(ctx context.Context, sessionID, paymentIntentID s
 				" WHERE checkout_session_id = $1 AND status = 'pending' RETURNING "+paymentColumns,
 			sessionID, paymentIntentID, now,
 		)
+
 		if err := scanPayment(row, p); err != nil {
 			err = translate(err)
 			if !errors.Is(err, ErrNotFound) {
 				return err
 			}
+
 			existing := tx.q.QueryRowContext(ctx, "SELECT "+paymentColumns+" FROM payments WHERE checkout_session_id = $1", sessionID)
 			return translate(scanPayment(existing, p))
 		}
+
 		out.Updated = true
 		updated := tx.q.QueryRowContext(ctx,
 			"UPDATE bookings b SET status = $2, payment_expires_at = NULL, updated_at = $3 WHERE b.id = $1 AND b.status = $4 RETURNING "+bookingColumns,
@@ -95,15 +101,19 @@ func (r *Repo) CompletePayment(ctx context.Context, sessionID, paymentIntentID s
 		if errors.Is(err, ErrNotFound) {
 			return nil
 		}
+
 		if err != nil {
 			return err
 		}
+
 		out.Confirmed = true
 		return nil
 	})
+
 	if err != nil {
 		return PaymentCompletion{}, err
 	}
+
 	return out, nil
 }
 
@@ -114,21 +124,26 @@ func (r *Repo) ExpirePayment(ctx context.Context, sessionID, reason string, now 
 			"UPDATE payments SET status = 'expired', updated_at = $2 WHERE checkout_session_id = $1 AND status = 'pending' RETURNING "+paymentColumns,
 			sessionID, now,
 		)
+
 		if err := scanPayment(row, &p); err != nil {
 			return translate(err)
 		}
+
 		_, err := tx.q.ExecContext(ctx,
 			"UPDATE bookings SET status = $2, cancel_reason = $3, canceled_at = $4, payment_expires_at = NULL, updated_at = $4 WHERE id = $1 AND status = $5",
 			p.BookingID, BookingCanceled, reason, now, BookingAwaitingPay,
 		)
 		return err
 	})
+
 	if errors.Is(err, ErrNotFound) {
 		return TblPayment{}, false, nil
 	}
+
 	if err != nil {
 		return TblPayment{}, false, err
 	}
+
 	return p, true, nil
 }
 
@@ -140,12 +155,15 @@ func (r *Repo) ExpireUnpaidBookings(ctx context.Context, reason string, now time
 				" WHERE b.id = p.booking_id AND p.status = 'pending' AND b.status = $2 AND b.payment_expires_at <= $1",
 			now, BookingAwaitingPay,
 		)
+
 		if err != nil {
 			return err
 		}
+
 		if n, err = res.RowsAffected(); err != nil {
 			return err
 		}
+
 		_, err = tx.q.ExecContext(ctx,
 			"UPDATE bookings SET status = $2, cancel_reason = $3, canceled_at = $1, payment_expires_at = NULL, updated_at = $1"+
 				" WHERE status = $4 AND payment_expires_at <= $1",
@@ -168,6 +186,7 @@ func (r *Repo) LinkRules(ctx context.Context, eventTypeID int64) (LinkRules, err
 	if err != nil {
 		return LinkRules{}, err
 	}
+
 	return LinkRules{
 		SeatsPerSlot:       e.SeatsPerSlot,
 		SeatsShowAttendees: e.SeatsShowAttendees,

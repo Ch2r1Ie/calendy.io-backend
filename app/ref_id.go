@@ -30,6 +30,7 @@ func refIDFromContext(ctx context.Context) string {
 	if v, ok := ctx.Value(refIDKey).(string); ok {
 		return v
 	}
+
 	return ""
 }
 
@@ -38,5 +39,6 @@ func RefIDLogAttr(ctx context.Context) (slog.Attr, bool) {
 	if refID == "" {
 		return slog.Attr{}, false
 	}
+
 	return slog.String(string(refIDKey), refID), true
 }

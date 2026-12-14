@@ -32,6 +32,7 @@ func New(dsn string) *sql.DB {
 
 	ctx, cancel := context.WithTimeout(context.Background(), pingTimeout)
 	defer cancel()
+
 	if err := db.PingContext(ctx); err != nil {
 		log.Panic("could not ping database", err)
 	}

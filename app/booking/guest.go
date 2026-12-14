@@ -24,7 +24,9 @@ func (s *Service) GuestBooking(ctx context.Context, uid string) (GuestBooking, e
 				slog.WarnContext(ctx, "payment not checked")
 			}
 		}
+
 		s.expireUnpaid(ctx)
+
 		if v, err = s.bookingByUID(ctx, uid); err != nil {
 			return GuestBooking{}, err
 		}
@@ -96,6 +98,7 @@ func (s *Service) toGuestBooking(ctx context.Context, v repo.BookingView) (Guest
 	}
 
 	hosts := make([]string, 0, len(names))
+
 	for _, n := range names {
 		hosts = append(hosts, app.DisplayName(n.Name, n.Email))
 	}
@@ -115,9 +118,11 @@ func (s *Service) toGuestBooking(ctx context.Context, v repo.BookingView) (Guest
 
 	if v.Location != "" {
 		url := v.JoinURL()
+
 		if b.Status == repo.BookingAwaitingPay {
 			url = ""
 		}
+
 		out.Location = &GuestLocation{Kind: v.Location, Address: v.LocationAddress, URL: url}
 	}
 

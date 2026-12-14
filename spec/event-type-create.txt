@@ -20,7 +20,7 @@ Errors from the service are HTTP 500 with their code: 1001 invalid request,
 
 FLOW
 
-  Body: {title, slug, description?, durationMinutes, kind, timeZone, location,
+  Body: {title, slug, description?, durationMinutes, durationOptions?, kind, timeZone, location,
          locationUrl?, locationAddress?, locationOptions?, payment?, seats?,
          questions?}
          (not JSON -> HTTP 400 1001)
@@ -31,6 +31,10 @@ FLOW
   description   optional, trimmed, at most 1000 characters (plain text, shown to
                 guests under the title; "" when omitted)
   durationMinutes 5..720
+  durationOptions optional list of the lengths (minutes) a guest can pick from: at most 6
+                distinct values, each 5..720, and the list must include durationMinutes
+                (the default). Stored sorted. Omitted or [] = one fixed length. A link with
+                two or more lengths cannot also have payment or seats       -> 1001
   kind          personal | template
   timeZone      trimmed, 1..64 characters, a known IANA zone (Asia/Bangkok; "Local" is refused)
   location      google-meet | zoom | microsoft-teams | phone | in-person | custom
