@@ -18,6 +18,13 @@ type amr struct {
 	Timestamp int64  `json:"timestamp"`
 }
 
+type userMetadata struct {
+	FullName  string `json:"full_name"`
+	Name      string `json:"name"`
+	AvatarURL string `json:"avatar_url"`
+	Picture   string `json:"picture"`
+}
+
 type rawClaims struct {
 	Issuer      string          `json:"iss"`
 	Subject     string          `json:"sub"`
@@ -27,12 +34,7 @@ type rawClaims struct {
 	AAL         string          `json:"aal"`
 	AMR         []amr           `json:"amr"`
 	IsAnonymous bool            `json:"is_anonymous"`
-	Metadata    struct {
-		FullName  string `json:"full_name"`
-		Name      string `json:"name"`
-		AvatarURL string `json:"avatar_url"`
-		Picture   string `json:"picture"`
-	} `json:"user_metadata"`
+	Metadata    userMetadata    `json:"user_metadata"`
 }
 
 type adminUser struct {
