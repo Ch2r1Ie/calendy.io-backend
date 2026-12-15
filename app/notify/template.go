@@ -34,7 +34,16 @@ func hostBooked(nt notice, host person, ics email.Attachment) email.Message {
 	intro := nt.guest.name + " booked " + nt.title + " with you."
 	rows := append(detailRows(nt, host.zone), row{"Guest", nt.guest.name + " <" + nt.guest.email + ">"}, row{"Guest's time zone", nt.guest.zone})
 
-	return message(host.email, "New booking: "+nt.title+" with "+nt.guest.name+" on "+when, intro, rows, "", "", ics)
+	return message(host.email, "New booking: "+nt.title+" with "+nt.guest.name+" on "+when, intro, rows, "To manage or cancel this booking, open your bookings:", nt.hostBookingsURL, ics)
+}
+
+func extraGuestCanceled(nt notice, to string, byHost bool, ics email.Attachment) email.Message {
+	intro := "A booking you were invited to was canceled by " + nt.guest.name + "."
+	if byHost {
+		intro = "A booking you were invited to was canceled by the host."
+	}
+	rows := append(detailRows(nt, nt.guest.zone), row{"Reason", orNone(nt.reason)})
+	return message(to, "Canceled: "+nt.title+" on "+whenIn(nt, nt.guest.zone), intro, rows, "", "", ics)
 }
 
 func guestCanceled(nt notice, ics email.Attachment) email.Message {
@@ -64,6 +73,11 @@ func detailRows(nt notice, zone string) []row {
 		{"Hosts", hostNames(nt.hosts)},
 	}
 
+	if len(nt.series) > 1 {
+		rows[1] = row{"First session", rows[1].value}
+		rows = append(rows, row{"Sessions", sessionList(nt, loc, name)})
+	}
+
 	if nt.where != "" {
 		rows = append(rows, row{"Where", nt.where})
 	}
@@ -87,6 +101,27 @@ func detailRows(nt notice, zone string) []row {
 	return rows
 }
 
+func guestReminder(nt notice, until string) email.Message {
+	when := whenIn(nt, nt.guest.zone)
+	intro := "Reminder: " + nt.title + " starts in " + until + "."
+
+	return message(nt.guest.email, "Reminder: "+nt.title+" on "+when, intro, detailRows(nt, nt.guest.zone),
+		"Need to make a change? Manage or cancel your booking:", nt.manageURL, email.Attachment{})
+}
+
+func extraGuestReminder(nt notice, to, until string) email.Message {
+	intro := "Reminder: " + nt.title + " with " + hostNames(nt.hosts) + " starts in " + until + "."
+	return message(to, "Reminder: "+nt.title+" on "+whenIn(nt, nt.guest.zone), intro, detailRows(nt, nt.guest.zone), "", "", email.Attachment{})
+}
+
+func hostReminder(nt notice, host person, until string) email.Message {
+	when := whenIn(nt, host.zone)
+	intro := "Reminder: " + nt.title + " with " + nt.guest.name + " starts in " + until + "."
+	rows := append(detailRows(nt, host.zone), row{"Guest", nt.guest.name + " <" + nt.guest.email + ">"}, row{"Guest's time zone", nt.guest.zone})
+
+	return message(host.email, "Reminder: "+nt.title+" with "+nt.guest.name+" on "+when, intro, rows, "To manage or cancel this booking, open your bookings:", nt.hostBookingsURL, email.Attachment{})
+}
+
 func message(to, subject, intro string, rows []row, linkText, link string, ics email.Attachment) email.Message {
 	var text strings.Builder
 	text.WriteString(intro + "\n\n")
@@ -99,7 +134,11 @@ func message(to, subject, intro string, rows []row, linkText, link string, ics e
 		text.WriteString("\n" + linkText + "\n" + link + "\n")
 	}
 
-	text.WriteString("\nA calendar file is attached.\n\n- " + productName + "\n")
+	if ics.Filename != "" {
+		text.WriteString("\nA calendar file is attached.\n")
+	}
+
+	text.WriteString("\n- " + productName + "\n")
 
 	var h strings.Builder
 	h.WriteString(`<!DOCTYPE html><html><body style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1c1c1c;line-height:1.5">`)
@@ -130,15 +169,25 @@ func message(to, subject, intro string, rows []row, linkText, link string, ics e
 		h.WriteString(`<p style="font-size:14px">` + html.EscapeString(linkText) + `<br><a href="` + html.EscapeString(link) + `">Manage or cancel booking</a></p>`)
 	}
 
-	h.WriteString(`<p style="font-size:12px;color:#707070">A calendar file is attached. Sent by ` + productName + `.</p></body></html>`)
-
-	return email.Message{
-		To:          to,
-		Subject:     oneLine(subject),
-		Text:        text.String(),
-		HTML:        h.String(),
-		Attachments: []email.Attachment{ics},
+	attached := ""
+	if ics.Filename != "" {
+		attached = "A calendar file is attached. "
 	}
+
+	h.WriteString(`<p style="font-size:12px;color:#707070">` + attached + `Sent by ` + productName + `.</p></body></html>`)
+
+	out := email.Message{
+		To:      to,
+		Subject: oneLine(subject),
+		Text:    text.String(),
+		HTML:    h.String(),
+	}
+
+	if ics.Filename != "" {
+		out.Attachments = []email.Attachment{ics}
+	}
+
+	return out
 }
 
 func whenIn(nt notice, zone string) string {
@@ -201,4 +250,15 @@ func orNone(s string) string {
 
 func oneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
+}
+
+func sessionList(nt notice, loc *time.Location, zone string) string {
+	lines := make([]string, len(nt.series))
+
+	for i, e := range nt.series {
+		start, end := e.start.In(loc), e.end.In(loc)
+		lines[i] = strconv.Itoa(i+1) + ". " + start.Format(dateLayout) + ", " + start.Format(timeLayout) + " - " + end.Format(timeLayout)
+	}
+
+	return strconv.Itoa(len(nt.series)) + " sessions (" + zone + ")\n" + strings.Join(lines, "\n")
 }

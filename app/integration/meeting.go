@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -29,6 +30,8 @@ func (s *Service) VideoReady(ctx context.Context, userID int64, provider string)
 	}
 
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to check whether the user's video provider is connected", app.ErrAttr(err), slog.Int64("user_id", userID), slog.String("provider", provider))
+
 		return false, err
 	}
 
@@ -52,6 +55,8 @@ func (s *Service) meetingToken(ctx context.Context, userID int64, provider strin
 
 	raw, err := app.Decrypt(s.tokenKey, row.CredentialsEnc)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to decrypt the user's video provider credentials", app.ErrAttr(err), slog.Int64("user_id", userID), slog.String("provider", provider))
+
 		return nil, integrations.Grant{}, err
 	}
 
@@ -106,7 +111,12 @@ func (s *Service) CreateMeeting(ctx context.Context, bookingID, userID int64, pr
 	record := repo.IntegrationMeeting{BookingID: bookingID, UserID: userID, Provider: provider, MeetingID: created.ID}
 	err = s.repo.AddIntegrationMeeting(ctx, record)
 	if err != nil {
-		_ = client.DeleteMeeting(ctx, grant.AccessToken, created.ID)
+		slog.ErrorContext(ctx, "integration: save meeting failed", slog.String("provider", provider), slog.Int64("booking_id", bookingID), slog.String("error", err.Error()))
+
+		if derr := client.DeleteMeeting(ctx, grant.AccessToken, created.ID); derr != nil {
+			slog.ErrorContext(ctx, "integration: remove orphan meeting failed", slog.String("provider", provider), slog.Int64("booking_id", bookingID), slog.String("error", derr.Error()))
+		}
+
 		return "", mapError(err)
 	}
 
@@ -116,6 +126,8 @@ func (s *Service) CreateMeeting(ctx context.Context, bookingID, userID int64, pr
 func (s *Service) RemoveMeetings(ctx context.Context, bookingID int64) error {
 	rows, err := s.repo.IntegrationMeetings(ctx, bookingID)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the booking's video meetings to remove", app.ErrAttr(err), slog.Int64("booking_id", bookingID))
+
 		return err
 	}
 

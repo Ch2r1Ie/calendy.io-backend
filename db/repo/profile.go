@@ -40,8 +40,7 @@ func (r *Repo) DeleteUser(ctx context.Context, id int64, deleteIdentity func(con
 		}
 
 		if _, err := tx.q.ExecContext(ctx,
-			"DELETE FROM bookings b WHERE EXISTS (SELECT 1 FROM booking_hosts h WHERE h.booking_id = b.id AND h.user_id = $1)"+
-				" AND NOT EXISTS (SELECT 1 FROM booking_hosts h WHERE h.booking_id = b.id AND h.user_id <> $1)",
+			"DELETE FROM bookings WHERE event_type_id IN (SELECT id FROM event_types WHERE user_id = $1)",
 			id,
 		); err != nil {
 			return err

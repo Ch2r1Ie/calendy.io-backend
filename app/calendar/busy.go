@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
@@ -81,6 +80,10 @@ func (s *Service) Busy(ctx context.Context, userIDs []int64, from, to time.Time)
 
 			if failed || err != nil {
 				failures++
+
+				if err != nil {
+					slog.ErrorContext(ctx, "failed to look up the user's busy times from their calendars", app.ErrAttr(err), slog.Int64("user_id", userID))
+				}
 			}
 
 			if err != nil {
@@ -107,7 +110,7 @@ func (s *Service) Busy(ctx context.Context, userIDs []int64, from, to time.Time)
 	}
 
 	if failures > 0 {
-		slog.WarnContext(ctx, "calendar: busy lookup failed for "+strconv.Itoa(failures)+" of "+strconv.Itoa(len(ids))+" users, treated as free")
+		slog.ErrorContext(ctx, "calendar busy lookup failed, users treated as free", slog.Int("failed", failures), slog.Int("users", len(ids)))
 	}
 
 	slices.SortFunc(out, func(a, b repo.Busy) int {
@@ -123,7 +126,7 @@ func (s *Service) Busy(ctx context.Context, userIDs []int64, from, to time.Time)
 func (s *Service) userBusy(ctx context.Context, userID int64, from, to time.Time) ([]app.Span, bool, error) {
 	conns, err := s.repo.CalendarConnections(ctx, userID)
 	if err != nil {
-		slog.WarnContext(ctx, "calendar: list connections failed: "+err.Error())
+		slog.ErrorContext(ctx, "failed to load the user's calendar connections for availability", app.ErrAttr(err), slog.Int64("user_id", userID))
 		return nil, true, nil
 	}
 
@@ -155,6 +158,8 @@ func (s *Service) userBusy(ctx context.Context, userID int64, from, to time.Time
 func (s *Service) connectionBusy(ctx context.Context, p provider, conn repo.TblCalendarConnection, from, to time.Time) ([]app.Span, error) {
 	cals, err := s.repo.ConnectedCalendars(ctx, conn.UserID, conn.ID)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the connected calendars to read busy times", app.ErrAttr(err))
+
 		return nil, err
 	}
 
@@ -259,6 +264,8 @@ func (s *Service) BusyBlocks(ctx context.Context, userID int64, req BusyBlocksRe
 
 	conns, err := s.repo.CalendarConnections(ctx, userID)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the user's calendar connections for busy blocks", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return BusyBlocksResponse{}, err
 	}
 
@@ -273,6 +280,7 @@ func (s *Service) BusyBlocks(ctx context.Context, userID int64, req BusyBlocksRe
 		blocks, err := s.connectionBlocks(ctx, p, conn, from, to)
 		if err != nil {
 			out.Incomplete = true
+			slog.ErrorContext(ctx, "failed to read busy blocks from a calendar connection", app.ErrAttr(err), slog.String("provider", conn.Provider), slog.Int64("user_id", conn.UserID), slog.Int64("connection_id", conn.ID))
 			continue
 		}
 
@@ -286,6 +294,8 @@ func (s *Service) BusyBlocks(ctx context.Context, userID int64, req BusyBlocksRe
 func (s *Service) connectionBlocks(ctx context.Context, p provider, conn repo.TblCalendarConnection, from, to time.Time) ([]BusyBlock, error) {
 	cals, err := s.repo.ConnectedCalendars(ctx, conn.UserID, conn.ID)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the connected calendars to read busy blocks", app.ErrAttr(err))
+
 		return nil, err
 	}
 

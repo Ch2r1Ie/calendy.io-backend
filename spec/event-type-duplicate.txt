@@ -40,3 +40,5 @@ FLOW
   data: the new EventType (shape in event-type-list.txt)
 
   The copy sorts last in the list because the list is ordered by created_at.
+
+The copy also keeps minNoticeMinutes, bufferBeforeMinutes, bufferAfterMinutes, recurring, dates, confirmationMessage, confirmationTitle, durationPrices and the checkout settings.

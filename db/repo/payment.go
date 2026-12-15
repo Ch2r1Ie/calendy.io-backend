@@ -31,7 +31,7 @@ type PaymentRepository interface {
 	PaymentsByBookings(ctx context.Context, bookingIDs []int64) ([]TblPayment, error)
 	CompletePayment(ctx context.Context, sessionID, paymentIntentID string, now time.Time) (PaymentCompletion, error)
 	ExpirePayment(ctx context.Context, sessionID, reason string, now time.Time) (TblPayment, bool, error)
-	ExpireUnpaidBookings(ctx context.Context, reason string, now time.Time) (int64, error)
+	ExpireUnpaidBookings(ctx context.Context, reason string, now, createdBefore time.Time) (int64, error)
 	SetPaymentStatus(ctx context.Context, id int64, from, to string, now time.Time) error
 	SeatTakers(ctx context.Context, eventTypeID int64, start time.Time) ([]SeatTaker, error)
 	LinkRules(ctx context.Context, eventTypeID int64) (LinkRules, error)
@@ -39,13 +39,13 @@ type PaymentRepository interface {
 
 var _ PaymentRepository = (*Repo)(nil)
 
-const paymentColumns = "id, booking_id, user_id, stripe_account_id, checkout_session_id, checkout_url, payment_intent_id, amount_cents, currency, status, created_at, updated_at"
+const paymentColumns = "id, booking_id, stripe_account_id, checkout_session_id, checkout_url, payment_intent_id, amount_cents, currency, status, created_at, updated_at"
 
 func (r *Repo) AddPayment(ctx context.Context, p TblPayment) (TblPayment, error) {
 	err := r.q.QueryRowContext(ctx,
-		"INSERT INTO payments (booking_id, user_id, stripe_account_id, checkout_session_id, checkout_url, amount_cents, currency, status, created_at, updated_at)"+
-			" VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9) RETURNING id",
-		p.BookingID, p.UserID, p.StripeAccountID, p.CheckoutSessionID, p.CheckoutURL, p.AmountCents, p.Currency, p.Status, p.CreatedAt,
+		"INSERT INTO payments (booking_id, stripe_account_id, checkout_session_id, checkout_url, amount_cents, currency, status, created_at, updated_at)"+
+			" VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8) RETURNING id",
+		p.BookingID, p.StripeAccountID, p.CheckoutSessionID, p.CheckoutURL, p.AmountCents, p.Currency, p.Status, p.CreatedAt,
 	).Scan(&p.ID)
 
 	if err != nil {
@@ -78,7 +78,7 @@ func (r *Repo) CompletePayment(ctx context.Context, sessionID, paymentIntentID s
 	err := r.Transaction(ctx, func(tx *Repo) error {
 		row := tx.q.QueryRowContext(ctx,
 			"UPDATE payments SET status = 'paid', payment_intent_id = $2, updated_at = $3"+
-				" WHERE checkout_session_id = $1 AND status = 'pending' RETURNING "+paymentColumns,
+				" WHERE checkout_session_id = $1 AND status IN ('pending', 'expired') RETURNING "+paymentColumns,
 			sessionID, paymentIntentID, now,
 		)
 
@@ -94,12 +94,15 @@ func (r *Repo) CompletePayment(ctx context.Context, sessionID, paymentIntentID s
 
 		out.Updated = true
 		updated := tx.q.QueryRowContext(ctx,
-			"UPDATE bookings b SET status = $2, payment_expires_at = NULL, updated_at = $3 WHERE b.id = $1 AND b.status = $4 RETURNING "+bookingColumns,
+			"UPDATE bookings b SET status = $2, updated_at = $3 WHERE b.id = $1 AND b.status = $4 RETURNING "+bookingColumns,
 			p.BookingID, BookingAccepted, now, BookingAwaitingPay,
 		)
 		err := translate(scanBooking(updated, b))
 		if errors.Is(err, ErrNotFound) {
-			return nil
+			return translate(scanPayment(tx.q.QueryRowContext(ctx,
+				"UPDATE payments SET status = 'refund-due', updated_at = $2 WHERE id = $1 RETURNING "+paymentColumns,
+				p.ID, now,
+			), p))
 		}
 
 		if err != nil {
@@ -130,7 +133,7 @@ func (r *Repo) ExpirePayment(ctx context.Context, sessionID, reason string, now 
 		}
 
 		_, err := tx.q.ExecContext(ctx,
-			"UPDATE bookings SET status = $2, cancel_reason = $3, canceled_at = $4, payment_expires_at = NULL, updated_at = $4 WHERE id = $1 AND status = $5",
+			"UPDATE bookings SET status = $2, cancel_reason = $3, updated_at = $4 WHERE id = $1 AND status = $5",
 			p.BookingID, BookingCanceled, reason, now, BookingAwaitingPay,
 		)
 		return err
@@ -147,13 +150,13 @@ func (r *Repo) ExpirePayment(ctx context.Context, sessionID, reason string, now 
 	return p, true, nil
 }
 
-func (r *Repo) ExpireUnpaidBookings(ctx context.Context, reason string, now time.Time) (int64, error) {
+func (r *Repo) ExpireUnpaidBookings(ctx context.Context, reason string, now, createdBefore time.Time) (int64, error) {
 	var n int64
 	err := r.Transaction(ctx, func(tx *Repo) error {
 		res, err := tx.q.ExecContext(ctx,
 			"UPDATE payments p SET status = 'expired', updated_at = $1 FROM bookings b"+
-				" WHERE b.id = p.booking_id AND p.status = 'pending' AND b.status = $2 AND b.payment_expires_at <= $1",
-			now, BookingAwaitingPay,
+				" WHERE b.id = p.booking_id AND p.status = 'pending' AND b.status = $2 AND b.created_at <= $3",
+			now, BookingAwaitingPay, createdBefore,
 		)
 
 		if err != nil {
@@ -165,9 +168,9 @@ func (r *Repo) ExpireUnpaidBookings(ctx context.Context, reason string, now time
 		}
 
 		_, err = tx.q.ExecContext(ctx,
-			"UPDATE bookings SET status = $2, cancel_reason = $3, canceled_at = $1, payment_expires_at = NULL, updated_at = $1"+
-				" WHERE status = $4 AND payment_expires_at <= $1",
-			now, BookingCanceled, reason, BookingAwaitingPay,
+			"UPDATE bookings SET status = $2, cancel_reason = $3, updated_at = $1"+
+				" WHERE status = $4 AND created_at <= $5",
+			now, BookingCanceled, reason, BookingAwaitingPay, createdBefore,
 		)
 		return err
 	})
@@ -182,15 +185,14 @@ func (r *Repo) SetPaymentStatus(ctx context.Context, id int64, from, to string, 
 }
 
 func (r *Repo) LinkRules(ctx context.Context, eventTypeID int64) (LinkRules, error) {
-	e, err := queryOne(ctx, r.q, scanEventType, "SELECT "+eventTypeColumns+" FROM event_types WHERE id = $1", eventTypeID)
-	if err != nil {
+	var rules LinkRules
+	row := r.q.QueryRowContext(ctx, "SELECT seats_per_slot, seats_show_attendees FROM event_types WHERE id = $1", eventTypeID)
+
+	if err := translate(row.Scan(&rules.SeatsPerSlot, &rules.SeatsShowAttendees)); err != nil {
 		return LinkRules{}, err
 	}
 
-	return LinkRules{
-		SeatsPerSlot:       e.SeatsPerSlot,
-		SeatsShowAttendees: e.SeatsShowAttendees,
-	}, nil
+	return rules, nil
 }
 
 func (r *Repo) SeatTakers(ctx context.Context, eventTypeID int64, start time.Time) ([]SeatTaker, error) {
@@ -201,7 +203,7 @@ func (r *Repo) SeatTakers(ctx context.Context, eventTypeID int64, start time.Tim
 }
 
 func scanPayment(s scanner, p *TblPayment) error {
-	return s.Scan(&p.ID, &p.BookingID, &p.UserID, &p.StripeAccountID, &p.CheckoutSessionID, &p.CheckoutURL, &p.PaymentIntentID,
+	return s.Scan(&p.ID, &p.BookingID, &p.StripeAccountID, &p.CheckoutSessionID, &p.CheckoutURL, &p.PaymentIntentID,
 		&p.AmountCents, &p.Currency, &p.Status, &p.CreatedAt, &p.UpdatedAt)
 }
 

@@ -27,6 +27,7 @@ FLOW
        v
   data: {}
 
-  The frontend asks for confirmation first. Bookings are not deleted: their
-  event_type_id is set to NULL (ON DELETE SET NULL) and each keeps its own
-  title, time and location.
+  The frontend asks for confirmation first. A link that has any booking
+  cannot be deleted: bookings.event_type_id is NOT NULL ON DELETE RESTRICT,
+  so the delete fails with conflict 1011 and the host turns the link off
+  instead. Links without bookings are deleted.

@@ -28,15 +28,14 @@ FLOW
        v
   UPDATE users SET name, updated_at = now,
                    time_zone = timeZone, or unchanged when empty,
-                   onboarded_at = onboarded_at, or now when it was empty
+                   onboarded = true
        +-- no row (user deleted meanwhile) -> 1010
        |
        v
   data: {}
 
   After this, GET /api/auth/session returns user.onboarded true and the
-  setup popup no longer opens. Calling it again only changes the name (and the time zone when sent); the
-  first onboarded_at is kept. Signing in again never overwrites the name.
+  setup popup no longer opens. Calling it again only changes the name (and the time zone when sent); onboarded stays true. Signing in again never overwrites the name.
 
   Finishing the popup also creates a schedule and links through the schedule-*
   and event-type-* routes; this route only stores the name, the time zone and

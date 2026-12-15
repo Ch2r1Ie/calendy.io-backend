@@ -1,7 +1,8 @@
 package repo
 
 const (
-	pgUniqueViolation = "23505"
+	pgUniqueViolation     = "23505"
+	pgForeignKeyViolation = "23503"
 )
 
 const (

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,28 +17,38 @@ import (
 	"backend/db/repo"
 )
 
+var addonID = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
+
 type Service struct {
 	repo     repo.EventTypeRepository
 	now      func() time.Time
 	video    videoAvailability
 	payments paymentAvailability
+	images   imageStorage
 }
 
 type paymentAvailability interface {
 	PaymentAccount(context.Context, int64) (string, error)
 }
 
+type imageStorage interface {
+	Upload(context.Context, string, []byte, string) (string, error)
+	PublicURL(string) string
+}
+
 type videoAvailability interface {
 	VideoReady(context.Context, int64, string) (bool, error)
 }
 
-func NewService(r repo.EventTypeRepository, now func() time.Time, video videoAvailability, payments paymentAvailability) *Service {
-	return &Service{repo: r, now: now, video: video, payments: payments}
+func NewService(r repo.EventTypeRepository, now func() time.Time, video videoAvailability, payments paymentAvailability, images imageStorage) *Service {
+	return &Service{repo: r, now: now, video: video, payments: payments, images: images}
 }
 
 func (s *Service) List(ctx context.Context, userID int64) (EventTypesResponse, error) {
 	rows, err := s.repo.EventTypes(ctx, userID)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the user's event types", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return EventTypesResponse{}, err
 	}
 
@@ -64,8 +76,12 @@ func (s *Service) Create(ctx context.Context, userID int64, req CreateRequest) (
 	}
 
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to create the event type", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return EventType{}, err
 	}
+
+	slog.InfoContext(ctx, "event_type.created", slog.Int64("user_id", userID), slog.Int64("id", row.ID), slog.Bool("paid", row.PriceCents > 0))
 
 	return toEventType(row), nil
 }
@@ -88,6 +104,8 @@ func (s *Service) Update(ctx context.Context, userID, id int64, req UpdateReques
 	}
 
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to save the event type changes", app.ErrAttr(err), slog.Int64("user_id", userID), slog.Int64("id", id))
+
 		return EventType{}, err
 	}
 
@@ -143,43 +161,134 @@ func (s *Service) buildEventType(ctx context.Context, userID int64, req CreateRe
 
 	encodedQuestions, err := json.Marshal(questions)
 	if err != nil {
-		return repo.TblEventType{}, err
-	}
+		slog.ErrorContext(ctx, "failed to encode the event type's booking questions", app.ErrAttr(err), slog.Int64("user_id", userID))
 
-	payment, seats, err := s.checkPaymentAndSeats(ctx, userID, req.Payment, req.Seats)
-	if err != nil {
 		return repo.TblEventType{}, err
 	}
 
 	durations, ok := normalizeDurations(req.DurationMinutes, req.DurationOptions)
-	if !ok || (len(durations) > 0 && (req.Payment != nil || req.Seats != nil)) {
+	if !ok || (len(durations) > 0 && req.Seats != nil) {
 		return repo.TblEventType{}, &app.Err_InvalidRequest
 	}
 
-	encodedDurations, err := json.Marshal(durations)
+	payment, seats, err := s.checkPaymentAndSeats(ctx, userID, req.Payment, req.Seats, req.DurationMinutes, durations)
 	if err != nil {
 		return repo.TblEventType{}, err
 	}
 
+	notice := defaultMinNoticeMinutes
+	if req.MinNoticeMinutes != nil {
+		notice = *req.MinNoticeMinutes
+	}
+
+	if notice < 0 || notice > maxMinNoticeMinutes {
+		return repo.TblEventType{}, &app.Err_InvalidRequest
+	}
+
+	bufferBefore, ok := checkBuffer(req.BufferBeforeMinutes)
+	if !ok {
+		return repo.TblEventType{}, &app.Err_InvalidRequest
+	}
+
+	bufferAfter, ok := checkBuffer(req.BufferAfterMinutes)
+	if !ok {
+		return repo.TblEventType{}, &app.Err_InvalidRequest
+	}
+
+	recurringInterval, recurringMax, ok := checkRecurring(req.Recurring, payment.PriceCents > 0 || seats.PerSlot > 0)
+	if !ok {
+		return repo.TblEventType{}, &app.Err_InvalidRequest
+	}
+
+	addons, ok := checkAddons(req.Addons, payment.PriceCents > 0, payment.Currency)
+	if !ok {
+		return repo.TblEventType{}, &app.Err_InvalidRequest
+	}
+
+	encodedAddons, err := json.Marshal(addons)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to encode the event type's add-ons", app.ErrAttr(err), slog.Int64("user_id", userID))
+
+		return repo.TblEventType{}, err
+	}
+
+	confirmation := strings.TrimSpace(req.ConfirmationMessage)
+	confirmationTitle := strings.TrimSpace(req.ConfirmationTitle)
+	if utf8.RuneCountInString(confirmation) > maxConfirmationRunes || utf8.RuneCountInString(confirmationTitle) > maxCheckoutTitleRunes {
+		return repo.TblEventType{}, &app.Err_InvalidRequest
+	}
+
+	dates, ok := checkDates(req.Dates)
+	if !ok {
+		return repo.TblEventType{}, &app.Err_InvalidRequest
+	}
+
+	encodedDates, err := json.Marshal(dates)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to encode the event type's date range", app.ErrAttr(err), slog.Int64("user_id", userID))
+
+		return repo.TblEventType{}, err
+	}
+
+	encodedDurations, err := json.Marshal(durations)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to encode the event type's durations", app.ErrAttr(err), slog.Int64("user_id", userID))
+
+		return repo.TblEventType{}, err
+	}
+
+	prices := payment.DurationPrices
+	if prices == nil {
+		prices = map[int]int{}
+	}
+
+	encodedPrices, err := json.Marshal(prices)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to encode the event type's prices", app.ErrAttr(err), slog.Int64("user_id", userID))
+
+		return repo.TblEventType{}, err
+	}
+
+	encodedMethods, err := json.Marshal(payment.Checkout.Methods)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to encode the event type's payment methods", app.ErrAttr(err), slog.Int64("user_id", userID))
+
+		return repo.TblEventType{}, err
+	}
+
 	eventType := repo.TblEventType{
-		UserID:                userID,
-		Title:                 title,
-		Slug:                  slug,
-		Description:           description,
-		DurationMinutes:       req.DurationMinutes,
-		Kind:                  req.Kind,
-		TimeZone:              timeZone,
-		Location:              req.Location,
-		LocationURL:           locationURL,
-		LocationAddress:       locationAddress,
-		LocationOptions:       encodedOptions,
-		PriceCents:            payment.PriceCents,
-		Currency:              payment.Currency,
-		SeatsPerSlot:          seats.PerSlot,
-		SeatsShowAttendees:    seats.ShowAttendees,
-		SeatsShowAvailability: seats.ShowAvailability,
-		Questions:             encodedQuestions,
-		DurationOptions:       encodedDurations,
+		UserID:                 userID,
+		Title:                  title,
+		Slug:                   slug,
+		Description:            description,
+		DurationMinutes:        req.DurationMinutes,
+		Kind:                   req.Kind,
+		TimeZone:               timeZone,
+		Location:               req.Location,
+		LocationURL:            locationURL,
+		LocationAddress:        locationAddress,
+		LocationOptions:        encodedOptions,
+		PriceCents:             payment.PriceCents,
+		Currency:               payment.Currency,
+		SeatsPerSlot:           seats.PerSlot,
+		SeatsShowAttendees:     seats.ShowAttendees,
+		SeatsShowAvailability:  seats.ShowAvailability,
+		Questions:              encodedQuestions,
+		DurationOptions:        encodedDurations,
+		MinNoticeMinutes:       notice,
+		BufferBeforeMinutes:    bufferBefore,
+		BufferAfterMinutes:     bufferAfter,
+		RecurringIntervalWeeks: recurringInterval,
+		RecurringMax:           recurringMax,
+		Addons:                 encodedAddons,
+		DurationPrices:         encodedPrices,
+		CheckoutMethods:        encodedMethods,
+		CheckoutTitle:          payment.Checkout.Title,
+		CheckoutMessage:        payment.Checkout.Message,
+		CheckoutImageURL:       payment.Checkout.ImageURL,
+		DateRules:              encodedDates,
+		ConfirmationMessage:    confirmation,
+		ConfirmationTitle:      confirmationTitle,
 	}
 
 	return eventType, nil
@@ -256,6 +365,8 @@ func (s *Service) SetHidden(ctx context.Context, userID, id int64, req HiddenReq
 	}
 
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to show or hide the event type", app.ErrAttr(err), slog.Int64("user_id", userID), slog.Int64("id", id))
+
 		return EventType{}, err
 	}
 
@@ -269,11 +380,15 @@ func (s *Service) Duplicate(ctx context.Context, userID, id int64) (EventType, e
 	}
 
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the event type to duplicate", app.ErrAttr(err), slog.Int64("user_id", userID), slog.Int64("id", id))
+
 		return EventType{}, err
 	}
 
 	slugs, err := s.repo.EventTypeSlugs(ctx, userID)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the user's event type slugs for the duplicate", app.ErrAttr(err), slog.Int64("user_id", userID), slog.Int64("id", id))
+
 		return EventType{}, err
 	}
 
@@ -295,6 +410,8 @@ func (s *Service) Duplicate(ctx context.Context, userID, id int64) (EventType, e
 	}
 
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to save the duplicated event type", app.ErrAttr(err), slog.Int64("user_id", userID), slog.Int64("id", id))
+
 		return EventType{}, err
 	}
 
@@ -307,7 +424,19 @@ func (s *Service) Delete(ctx context.Context, userID, id int64) error {
 		return &app.Err_NotFound
 	}
 
-	return err
+	if errors.Is(err, repo.ErrInUse) {
+		return &app.Err_Conflict
+	}
+
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to delete the event type", app.ErrAttr(err), slog.Int64("user_id", userID), slog.Int64("id", id))
+
+		return err
+	}
+
+	slog.InfoContext(ctx, "event_type.deleted", slog.Int64("user_id", userID), slog.Int64("id", id))
+
+	return nil
 }
 
 func validSlug(s string) bool {
@@ -370,22 +499,30 @@ func toEventType(row repo.TblEventType) EventType {
 	}
 
 	return EventType{
-		ID:              strconv.FormatInt(row.ID, 10),
-		Title:           row.Title,
-		Slug:            row.Slug,
-		Description:     row.Description,
-		DurationMinutes: row.DurationMinutes,
-		DurationOptions: repo.ParseDurationOptions(row.DurationOptions),
-		Hidden:          row.Hidden,
-		Kind:            row.Kind,
-		TimeZone:        row.TimeZone,
-		Location:        row.Location,
-		LocationURL:     row.LocationURL,
-		LocationAddress: row.LocationAddress,
-		LocationOptions: options,
-		Payment:         toPayment(row),
-		Seats:           toSeats(row),
-		Questions:       repo.ParseQuestions(row.Questions),
+		ID:                  strconv.FormatInt(row.ID, 10),
+		Title:               row.Title,
+		Slug:                row.Slug,
+		Description:         row.Description,
+		DurationMinutes:     row.DurationMinutes,
+		DurationOptions:     repo.ParseDurationOptions(row.DurationOptions),
+		Hidden:              row.Hidden,
+		Kind:                row.Kind,
+		TimeZone:            row.TimeZone,
+		Location:            row.Location,
+		LocationURL:         row.LocationURL,
+		LocationAddress:     row.LocationAddress,
+		LocationOptions:     options,
+		Payment:             toPayment(row),
+		Seats:               toSeats(row),
+		Questions:           repo.ParseQuestions(row.Questions),
+		MinNoticeMinutes:    row.MinNoticeMinutes,
+		BufferBeforeMinutes: row.BufferBeforeMinutes,
+		BufferAfterMinutes:  row.BufferAfterMinutes,
+		Recurring:           toRecurring(row),
+		Addons:              repo.ParseAddons(row.Addons),
+		Dates:               repo.ParseDateRules(row.DateRules),
+		ConfirmationMessage: row.ConfirmationMessage,
+		ConfirmationTitle:   row.ConfirmationTitle,
 	}
 }
 
@@ -394,7 +531,8 @@ func toPayment(row repo.TblEventType) *Payment {
 		return nil
 	}
 
-	return &Payment{PriceCents: row.PriceCents, Currency: row.Currency}
+	checkout := Checkout{Methods: repo.ParseCheckoutMethods(row.CheckoutMethods), Title: row.CheckoutTitle, Message: row.CheckoutMessage, ImageURL: row.CheckoutImageURL}
+	return &Payment{PriceCents: row.PriceCents, Currency: row.Currency, DurationPrices: nonEmptyPrices(repo.ParseDurationPrices(row.DurationPrices)), Checkout: &checkout}
 }
 
 func toSeats(row repo.TblEventType) *Seats {
@@ -405,8 +543,20 @@ func toSeats(row repo.TblEventType) *Seats {
 	return &Seats{PerSlot: row.SeatsPerSlot, ShowAttendees: row.SeatsShowAttendees, ShowAvailability: row.SeatsShowAvailability}
 }
 
-func (s *Service) checkPaymentAndSeats(ctx context.Context, userID int64, payment *Payment, seats *Seats) (Payment, Seats, error) {
-	var outPayment Payment
+func nonEmptyPrices(in map[int]int) map[int]int {
+	if len(in) == 0 {
+		return nil
+	}
+
+	return in
+}
+
+func defaultCheckout() Checkout {
+	return Checkout{Methods: []string{methodCard}}
+}
+
+func (s *Service) checkPaymentAndSeats(ctx context.Context, userID int64, payment *Payment, seats *Seats, def int, durations []int) (Payment, Seats, error) {
+	outPayment := Payment{Checkout: &Checkout{Methods: []string{methodCard}}}
 	outSeats := Seats{ShowAvailability: true}
 
 	if seats != nil {
@@ -422,12 +572,22 @@ func (s *Service) checkPaymentAndSeats(ctx context.Context, userID int64, paymen
 	}
 
 	currency := strings.ToLower(strings.TrimSpace(payment.Currency))
-	minimum, known := minPriceCents[currency]
-	if !known || payment.PriceCents < minimum || payment.PriceCents > maxPriceCents {
+	minimum, known := app.MinPriceCents[currency]
+	if !known {
 		return Payment{}, Seats{}, &app.Err_InvalidRequest
 	}
 
-	outPayment = Payment{PriceCents: payment.PriceCents, Currency: currency}
+	price, prices, ok := checkPrices(payment, def, durations, minimum)
+	if !ok {
+		return Payment{}, Seats{}, &app.Err_InvalidRequest
+	}
+
+	checkout, ok := checkCheckout(payment.Checkout, currency, s.checkoutImagePrefix(userID))
+	if !ok {
+		return Payment{}, Seats{}, &app.Err_InvalidRequest
+	}
+
+	outPayment = Payment{PriceCents: price, Currency: currency, DurationPrices: prices, Checkout: &checkout}
 
 	if s.payments == nil {
 		return Payment{}, Seats{}, &app.Err_InvalidRequest
@@ -435,6 +595,8 @@ func (s *Service) checkPaymentAndSeats(ctx context.Context, userID int64, paymen
 
 	account, err := s.payments.PaymentAccount(ctx, userID)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to look up the user's payment account for the event type", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return Payment{}, Seats{}, err
 	}
 
@@ -443,6 +605,83 @@ func (s *Service) checkPaymentAndSeats(ctx context.Context, userID int64, paymen
 	}
 
 	return outPayment, outSeats, nil
+}
+
+func checkPrices(payment *Payment, def int, durations []int, minimum int) (int, map[int]int, bool) {
+	valid := func(cents int) bool { return cents >= minimum && cents <= maxPriceCents }
+
+	if len(durations) == 0 {
+		return payment.PriceCents, nil, len(payment.DurationPrices) == 0 && valid(payment.PriceCents)
+	}
+
+	if len(payment.DurationPrices) != len(durations) {
+		return 0, nil, false
+	}
+
+	prices := make(map[int]int, len(durations))
+
+	for _, d := range durations {
+		cents, found := payment.DurationPrices[d]
+		if !found || !valid(cents) {
+			return 0, nil, false
+		}
+
+		prices[d] = cents
+	}
+
+	return prices[def], prices, true
+}
+
+func checkCheckout(in *Checkout, currency, imagePrefix string) (Checkout, bool) {
+	if in == nil {
+		return defaultCheckout(), true
+	}
+
+	methods := in.Methods
+	if len(methods) == 0 {
+		methods = []string{methodCard}
+	}
+
+	seen := make(map[string]bool, len(methods))
+
+	for _, m := range methods {
+		if !checkoutMethods[m] || seen[m] || (m == methodPromptPay && currency != currencyTHB) {
+			return Checkout{}, false
+		}
+
+		seen[m] = true
+	}
+
+	title := strings.TrimSpace(in.Title)
+	message := strings.TrimSpace(in.Message)
+	image := strings.TrimSpace(in.ImageURL)
+
+	if utf8.RuneCountInString(title) > maxCheckoutTitleRunes || utf8.RuneCountInString(message) > maxCheckoutMessageRunes || !validCheckoutImage(image, imagePrefix) {
+		return Checkout{}, false
+	}
+
+	return Checkout{Methods: methods, Title: title, Message: message, ImageURL: image}, true
+}
+
+func validCheckoutImage(raw, prefix string) bool {
+	if raw == "" {
+		return true
+	}
+
+	if prefix == "" || utf8.RuneCountInString(raw) > maxCheckoutImageRunes || !strings.HasPrefix(raw, prefix) {
+		return false
+	}
+
+	name := strings.TrimPrefix(raw, prefix)
+	return name != "" && !strings.ContainsAny(name, "/?#\\ ")
+}
+
+func (s *Service) checkoutImagePrefix(userID int64) string {
+	if s.images == nil {
+		return ""
+	}
+
+	return s.images.PublicURL(strconv.FormatInt(userID, 10) + "/checkout/")
 }
 
 func (s *Service) validateVideo(ctx context.Context, userID int64, options []repo.MeetingLocation, primary repo.MeetingLocation) error {
@@ -461,6 +700,8 @@ func (s *Service) validateVideo(ctx context.Context, userID int64, options []rep
 
 		ready, err := s.video.VideoReady(ctx, userID, option.Type)
 		if err != nil {
+			slog.ErrorContext(ctx, "failed to check the video provider is ready for the event type", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 			return err
 		}
 
@@ -498,5 +739,135 @@ func normalizeDurations(def int, in []int) ([]int, bool) {
 	}
 
 	sort.Ints(out)
+	return out, true
+}
+
+func (s *Service) SaveCheckoutImage(ctx context.Context, userID int64, data []byte) (CheckoutImage, error) {
+	if s.images == nil {
+		return CheckoutImage{}, &app.Err_InvalidRequest
+	}
+
+	encoded, ext, contentType, err := app.ReencodeImage(data)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to process the checkout image", app.ErrAttr(err), slog.Int64("user_id", userID))
+
+		return CheckoutImage{}, err
+	}
+
+	path := strconv.FormatInt(userID, 10) + "/checkout/" + app.RandomToken(18) + "." + ext
+	url, err := s.images.Upload(ctx, path, encoded, contentType)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to upload the checkout image", app.ErrAttr(err), slog.Int64("user_id", userID))
+
+		return CheckoutImage{}, err
+	}
+
+	return CheckoutImage{URL: url}, nil
+}
+
+func checkDates(in *repo.DateRules) (repo.DateRules, bool) {
+	if in == nil {
+		return repo.DateRules{}, true
+	}
+
+	valid := func(d string) bool {
+		_, err := time.Parse(dateLayout, d)
+		return err == nil
+	}
+
+	out := repo.DateRules{From: strings.TrimSpace(in.From), To: strings.TrimSpace(in.To)}
+	if (out.From != "" && !valid(out.From)) || (out.To != "" && !valid(out.To)) || (out.From != "" && out.To != "" && out.To < out.From) {
+		return repo.DateRules{}, false
+	}
+
+	out.TimeFrom, out.TimeTo = strings.TrimSpace(in.TimeFrom), strings.TrimSpace(in.TimeTo)
+	if (out.TimeFrom == "") != (out.TimeTo == "") {
+		return repo.DateRules{}, false
+	}
+
+	if out.TimeFrom != "" {
+		from, errFrom := time.Parse("15:04", out.TimeFrom)
+		to, errTo := time.Parse("15:04", out.TimeTo)
+		if errFrom != nil || errTo != nil || !to.After(from) {
+			return repo.DateRules{}, false
+		}
+
+		out.TimeFrom, out.TimeTo = from.Format("15:04"), to.Format("15:04")
+	}
+
+	if len(in.Only) > maxOnlyDates {
+		return repo.DateRules{}, false
+	}
+
+	seen := map[string]bool{}
+
+	for _, d := range in.Only {
+		if !valid(d) || seen[d] {
+			return repo.DateRules{}, false
+		}
+
+		seen[d] = true
+		out.Only = append(out.Only, d)
+	}
+
+	sort.Strings(out.Only)
+	return out, true
+}
+
+func checkBuffer(v *int) (int, bool) {
+	if v == nil {
+		return 0, true
+	}
+
+	return *v, *v >= 0 && *v <= maxBufferMinutes
+}
+
+func checkRecurring(r *Recurring, paidOrSeated bool) (int, int, bool) {
+	if r == nil {
+		return 0, 0, true
+	}
+
+	if paidOrSeated ||
+		r.IntervalWeeks < 1 || r.IntervalWeeks > maxRecurringInterval ||
+		r.MaxOccurrences < minRecurringSessions || r.MaxOccurrences > maxRecurringSessions {
+		return 0, 0, false
+	}
+
+	return r.IntervalWeeks, r.MaxOccurrences, true
+}
+
+func toRecurring(row repo.TblEventType) *Recurring {
+	if row.RecurringMax == 0 {
+		return nil
+	}
+
+	return &Recurring{IntervalWeeks: row.RecurringIntervalWeeks, MaxOccurrences: row.RecurringMax}
+}
+
+func checkAddons(in []repo.Addon, paid bool, currency string) ([]repo.Addon, bool) {
+	out := make([]repo.Addon, 0, len(in))
+	if len(in) == 0 {
+		return out, true
+	}
+
+	if !paid || len(in) > maxAddons {
+		return nil, false
+	}
+
+	minimum := app.MinPriceCents[strings.ToLower(currency)]
+	seen := map[string]bool{}
+
+	for _, a := range in {
+		name := strings.TrimSpace(a.Name)
+		n := utf8.RuneCountInString(name)
+
+		if !addonID.MatchString(a.ID) || seen[a.ID] || n < 1 || n > maxAddonNameRunes || a.PriceCents < minimum || a.PriceCents > maxPriceCents {
+			return nil, false
+		}
+
+		seen[a.ID] = true
+		out = append(out, repo.Addon{ID: a.ID, Name: name, PriceCents: a.PriceCents})
+	}
+
 	return out, true
 }

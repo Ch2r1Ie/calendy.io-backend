@@ -8,8 +8,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
+
+	"github.com/go-resty/resty/v2"
 )
 
 type Request struct {
@@ -23,47 +24,72 @@ type Request struct {
 	ContentType string
 }
 
-func NewClient(timeout time.Duration) *http.Client {
-	return &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+type cappedTransport struct {
+	next http.RoundTripper
 }
 
-func Do(ctx context.Context, c *http.Client, r Request, out any) error {
-	body, contentType, err := encode(r)
-	if err != nil {
-		return err
+type cappedBody struct {
+	io.Reader
+	io.Closer
+}
+
+func (t cappedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.next.RoundTrip(req)
+	if resp != nil && resp.Body != nil {
+		resp.Body = cappedBody{Reader: io.LimitReader(resp.Body, maxResponseBytes), Closer: resp.Body}
 	}
 
-	req, err := http.NewRequestWithContext(ctx, r.Method, r.URL, body)
-	if err != nil {
-		return errors.New("invalid request")
-	}
+	return resp, err
+}
+
+func NewClient(timeout time.Duration) *resty.Client {
+	hc := &http.Client{Timeout: timeout, Transport: cappedTransport{next: http.DefaultTransport}}
+
+	client := resty.NewWithClient(hc).
+		SetRedirectPolicy(resty.RedirectPolicyFunc(func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse })).
+		SetRetryCount(0)
+
+	return LogRestyClient(client)
+}
+
+func Do(ctx context.Context, c *resty.Client, r Request, out any) error {
+	req := c.R().SetContext(ctx)
 
 	if r.Bearer != "" {
-		req.Header.Set("Authorization", "Bearer "+r.Bearer)
+		req.SetAuthToken(r.Bearer)
 	}
 
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
+	switch {
+	case r.JSON != nil:
+		req.SetHeader("Content-Type", "application/json").SetBody(r.JSON)
+	case r.Form != nil:
+		req.SetFormDataFromValues(r.Form)
+	case r.Body != nil:
+		req.SetBody(r.Body)
+
+		if r.ContentType != "" {
+			req.SetHeader("Content-Type", r.ContentType)
+		}
 	}
 
 	if _, raw := out.(*[]byte); out != nil && !raw {
-		req.Header.Set("Accept", "application/json")
+		req.SetHeader("Accept", "application/json")
 	}
 
-	for k, v := range r.Header {
-		req.Header.Set(k, v)
-	}
+	req.SetHeaders(r.Header)
 
-	resp, err := c.Do(req)
+	resp, err := req.Execute(r.Method, r.URL)
 	if err != nil {
 		return redact(err)
 	}
 
-	defer drain(resp)
+	if resp.StatusCode() < 200 || resp.StatusCode() >= 300 {
+		body := resp.Body()
+		if len(body) > maxErrorBytes {
+			body = body[:maxErrorBytes]
+		}
 
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
-		return &StatusError{Status: resp.StatusCode, Body: body}
+		return &StatusError{Status: resp.StatusCode(), Body: body}
 	}
 
 	if out == nil {
@@ -71,12 +97,12 @@ func Do(ctx context.Context, c *http.Client, r Request, out any) error {
 	}
 
 	if raw, ok := out.(*[]byte); ok {
-		b, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
-		*raw = b
-		return err
+		*raw = resp.Body()
+
+		return nil
 	}
 
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(out); err != nil {
+	if err := json.NewDecoder(bytes.NewReader(resp.Body())).Decode(out); err != nil {
 		return errors.New("bad response")
 	}
 
@@ -101,25 +127,4 @@ func redact(err error) error {
 	}
 
 	return err
-}
-
-func encode(r Request) (io.Reader, string, error) {
-	switch {
-	case r.JSON != nil:
-		raw, err := json.Marshal(r.JSON)
-		if err != nil {
-			return nil, "", err
-		}
-
-		return bytes.NewReader(raw), "application/json", nil
-	case r.Form != nil:
-		return strings.NewReader(r.Form.Encode()), "application/x-www-form-urlencoded", nil
-	default:
-		return r.Body, r.ContentType, nil
-	}
-}
-
-func drain(resp *http.Response) {
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxDrainBytes))
-	_ = resp.Body.Close()
 }

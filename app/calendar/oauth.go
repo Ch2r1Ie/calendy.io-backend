@@ -54,7 +54,7 @@ func (s *Service) Start(ctx context.Context, userID int64, id, returnTo string) 
 
 	sealed, err := s.state.Seal(st, s.now().Add(oauthStateTTL))
 	if err != nil {
-		slog.WarnContext(ctx, "calendar: sign state failed: "+err.Error())
+		slog.ErrorContext(ctx, "failed to sign the calendar connect state", app.ErrAttr(err))
 		return s.redirectURL(returnTo, callbackErrFailed), nil, nil
 	}
 
@@ -116,7 +116,7 @@ func (s *Service) finishCallback(ctx context.Context, id string, req CallbackReq
 	}
 
 	if err != nil {
-		slog.WarnContext(ctx, "calendar: "+id+" code exchange failed: "+err.Error())
+		slog.ErrorContext(ctx, "failed to exchange the calendar authorization code", app.ErrAttr(err), slog.String("provider", id))
 		return callbackErrFailed
 	}
 
@@ -132,12 +132,12 @@ func (s *Service) finishCallback(ctx context.Context, id string, req CallbackReq
 	defer lcancel()
 	list, err := p.client.Calendars(lctx, grant.AccessToken)
 	if err != nil {
-		slog.WarnContext(ctx, "calendar: "+id+" calendar list failed: "+err.Error())
+		slog.ErrorContext(ctx, "failed to list the calendars of the connected account", app.ErrAttr(err), slog.String("provider", id))
 		return callbackErrFailed
 	}
 
 	if err := s.saveGrant(ctx, st.UserID, id, grant, list, s.now().UTC()); err != nil {
-		slog.WarnContext(ctx, "calendar: save "+id+" connection failed: "+err.Error())
+		slog.ErrorContext(ctx, "failed to save the calendar connection", app.ErrAttr(err), slog.String("provider", id))
 		return callbackErrFailed
 	}
 
@@ -149,6 +149,8 @@ func (s *Service) finishCallback(ctx context.Context, id string, req CallbackReq
 func (s *Service) saveGrant(ctx context.Context, userID int64, id string, grant calendarapi.Grant, list []calendarapi.Calendar, now time.Time) error {
 	enc, err := app.Encrypt(s.tokenKey, []byte(grant.RefreshToken))
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to encrypt the calendar refresh token", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return err
 	}
 

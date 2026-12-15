@@ -42,7 +42,7 @@ func (s *Service) booked(ctx context.Context, b repo.TblBooking, hosts []int64, 
 		meetURL := s.syncMeeting(ctx, b, hosts, place)
 		if meetURL != "" {
 			if err := s.bookings.SetBookingMeetingURL(ctx, b.ID, meetURL, s.now().UTC()); err != nil {
-				slog.WarnContext(ctx, "booking meeting link not saved")
+				slog.ErrorContext(ctx, "failed to save the meeting link on the booking", app.ErrAttr(err), slog.Int64("booking_id", b.ID))
 			}
 		}
 
@@ -70,7 +70,7 @@ func (s *Service) syncMeeting(ctx context.Context, b repo.TblBooking, hosts []in
 
 	meetURL, err := s.calendar.AddBookingEvents(ctx, b.ID, hosts, event)
 	if err != nil {
-		slog.WarnContext(ctx, "booking calendar events not all added", slog.Int("hosts", len(hosts)))
+		slog.ErrorContext(ctx, "failed to add the booking to the hosts' calendars", app.ErrAttr(err), slog.Int64("booking_id", b.ID), slog.Int("hosts", len(hosts)))
 	}
 
 	if meetURL == "" && isVideo(place.location) {
@@ -90,16 +90,27 @@ func (s *Service) meetingPlace(ctx context.Context, b repo.TblBooking, hosts []i
 
 	url, err := s.video.CreateMeeting(ctx, b.ID, hosts[0], place.location, b.Title, b.Notes, b.StartAt, b.EndAt)
 	if err != nil {
-		slog.WarnContext(ctx, "booking video meeting not created")
+		slog.ErrorContext(ctx, "failed to create the video meeting for the booking", app.ErrAttr(err), slog.Int64("booking_id", b.ID), slog.String("location", place.location))
 	}
 
 	return url
 }
 
 func (s *Service) releaseBooking(ctx context.Context, b repo.TblBooking) {
-	if shared := s.seatedLink(ctx, b); shared != 0 {
+	shared, err := s.seatedLink(ctx, b)
+	if err != nil {
+		return
+	}
+
+	if shared != 0 {
 		takers, err := s.bookings.SeatTakers(ctx, shared, b.StartAt)
-		if err != nil || len(takers) > 0 {
+		if err != nil {
+			slog.ErrorContext(ctx, "failed to load the seat holders to release the booking's seat", app.ErrAttr(err), slog.Int64("booking_id", b.ID))
+
+			return
+		}
+
+		if len(takers) > 0 {
 			return
 		}
 	}
@@ -115,12 +126,12 @@ func (s *Service) unbooked(ctx context.Context, bookingID int64) {
 		defer cancel()
 
 		if err := s.calendar.RemoveBookingEvents(ctx, bookingID); err != nil {
-			slog.WarnContext(ctx, "booking calendar events not all removed")
+			slog.ErrorContext(ctx, "failed to remove the canceled booking from the hosts' calendars", app.ErrAttr(err), slog.Int64("booking_id", bookingID))
 		}
 
 		if s.video != nil {
 			if err := s.video.RemoveMeetings(ctx, bookingID); err != nil {
-				slog.WarnContext(ctx, "booking video meeting not removed")
+				slog.ErrorContext(ctx, "failed to remove the video meeting of the canceled booking", app.ErrAttr(err), slog.Int64("booking_id", bookingID))
 			}
 		}
 	}()

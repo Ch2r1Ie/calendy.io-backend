@@ -13,9 +13,9 @@ When either side changes, change both in the same task.
 
 ## Checklist for every route
 
-1. **Body limit** on the route in `main.go`: `middleware.BodyLimit("1K")` for
-   tiny bodies, larger only when the payload needs it (event type 8K, schedule
-   64K, holidays 128K, photo 2M). Size it to the schema's maxima.
+1. **Body limit** on the route in `main.go`: size `middleware.BodyLimit(...)`
+   to the request's actual encoded maximum, accounting for JSON and file encoding.
+   Check the current route and schema rather than copying limits from another endpoint.
 2. **Bind errors** return 400 with `app.Err_InvalidRequest`.
 3. **Path params**: parse with the package's `idParam` (int64); a failure is
    400. Public string params (`handle`, `link`, `uid`) are checked for empty and
@@ -71,8 +71,8 @@ When either side changes, change both in the same task.
 - Required-by-question rules (phone, notes, guests, custom answers) are enforced
   from the event type's saved questions, not from what the client sent.
 - Validate before any database or third-party call.
-- Add or update a table-driven test when you touch a validator, and run
-  `go build ./...` and `go vet ./...`.
+- Verify changed validators with appropriate checks and follow `go-backend` for
+  the project's test-file convention. Run `go build ./...` and `go vet ./...`.
 
 ## Known convention (do not "fix" in passing)
 

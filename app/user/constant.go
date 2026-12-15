@@ -43,4 +43,5 @@ var socialHosts = map[string][]string{
 	"dribbble":  {"dribbble.com"},
 	"behance":   {"behance.net"},
 	"medium":    {"medium.com"},
+	"fastwork":  {"fastwork.co", "fastwork.com"},
 }

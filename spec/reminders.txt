@@ -1,0 +1,26 @@
+Automated reminders   (cron/ program, no HTTP route)
+==================
+Sources: ../cron/reminder.go (sweeper.run), ../cron/main.go; app/notify/service.go (BookingReminder), template.go
+         (guestReminder, extraGuestReminder, hostReminder); db/repo/reminder.go (ClaimReminders);
+         sql/schema/07_booking.sql (reminder_*_sent_at)
+
+What it does: every accepted booking gets an email about 24 hours before it starts and another about 1 hour before.
+Recipients: the guest (with their manage/cancel link and their own time zone), any extra guests, and the host(s)
+(with the bookings dashboard link). Reminders carry no calendar file.
+
+Who runs a sweep
+  The Go program in cron/ (module "cron", importing the backend module): every CRON_INTERVAL (default 1m), or once with -once
+  from a system cron. It connects to the database (DATABASE_URL) and sends the email itself; the API has no reminder
+  route, config or timer. Several sweepers may run at once; each reminder is still sent at most once (see Claim).
+  Each sweep logs "reminders swept" with sent24h / sent1h / failed when it did anything.
+
+Claim (db/repo/reminder.go, one UPDATE ... FOR UPDATE SKIP LOCKED ... RETURNING uid per kind)
+  24h: status accepted, reminder_24h_sent_at null, 1 hour < start_at - now <= 24 hours, and created_at <= start_at - 24 hours
+  1h:  status accepted, reminder_1h_sent_at null, 0 < start_at - now <= 1 hour,   and created_at <= start_at - 1 hour
+  So a booking made less than 24 hours ahead gets no 24 hour reminder (only the 1 hour one), unconfirmed, awaiting-payment
+  and canceled bookings get none, and a session of a recurring booking is reminded on its own.
+  The claim sets the sent-at column BEFORE sending, so a reminder is never sent twice; if the email then fails it is logged
+  and counted in failed and NOT retried.
+
+Wording: "starts in about 24 hours" / "about 1 hour" / "about N minutes", computed from the time left when the sweep runs, so a
+late sweep never says 24 hours when less is left.

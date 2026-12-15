@@ -31,3 +31,8 @@ FLOW
                 questions: [{id, type, label, required}] (hidden questions left out)}}
 
   Automatic Zoom and Teams options are exposed only while the owner has an active, configured connection. Links with no available location are omitted or return 1010. Reusable meeting URLs remain available without an integration.
+
+link also carries: price {amountCents, currency, durationPrices?: {"30": 2500}} | null, confirmationMessage, confirmationTitle,
+and questions with {id, type, label, required, hidden}. The link also carries recurring: null, or {intervalWeeks, maxOccurrences} when a guest may book a weekly series.
+Slots and booking honour the link's minNoticeMinutes and dates rules;
+checkout settings are not exposed here.

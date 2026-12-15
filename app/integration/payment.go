@@ -1,8 +1,10 @@
 package integration
 
 import (
+	"backend/app"
 	"context"
 	"errors"
+	"log/slog"
 
 	"backend/db/repo"
 )
@@ -18,6 +20,8 @@ func (s *Service) PaymentAccount(ctx context.Context, userID int64) (string, err
 	}
 
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the user's payment account", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return "", err
 	}
 

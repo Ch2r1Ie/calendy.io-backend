@@ -12,12 +12,14 @@ type Identity struct {
 }
 
 type BookingView struct {
-	Booking         TblBooking
-	LinkSlug        string
-	Location        string
-	LocationAddress string
-	LocationURL     string
-	HostHandle      string
+	Booking             TblBooking
+	LinkSlug            string
+	Location            string
+	LocationAddress     string
+	LocationURL         string
+	HostHandle          string
+	ConfirmationTitle   string
+	ConfirmationMessage string
 }
 
 type BookingHost struct {
@@ -38,7 +40,7 @@ type Busy struct {
 	UserID      int64
 	StartAt     time.Time
 	EndAt       time.Time
-	EventTypeID *int64
+	EventTypeID int64
 }
 
 type BookingQuery struct {
@@ -54,6 +56,12 @@ type BookingQuery struct {
 
 type BookingGuard func(busy []Busy) error
 
+type SeriesGuard func(i int, busy []Busy) error
+
+type Buffer struct {
+	Before, After time.Duration
+}
+
 type InsightsScope struct {
 	UserID int64
 }
@@ -61,7 +69,6 @@ type InsightsScope struct {
 type InsightsTotals struct {
 	Bookings       int
 	Completed      int
-	Upcoming       int
 	Canceled       int
 	AverageMinutes float64
 }

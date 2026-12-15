@@ -1,6 +1,7 @@
 package event_type
 
 import (
+	"io"
 	"net/http"
 
 	"github.com/labstack/echo/v4"
@@ -124,4 +125,18 @@ func (h *Handler) Delete(c echo.Context) error {
 	}
 
 	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(struct{}{}))
+}
+
+func (h *Handler) UploadCheckoutImage(c echo.Context) error {
+	data, err := io.ReadAll(c.Request().Body)
+	if err != nil {
+		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
+	}
+
+	resp, err := h.svc.SaveCheckoutImage(c.Request().Context(), middleware.UserID(c), data)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
+	}
+
+	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(resp))
 }

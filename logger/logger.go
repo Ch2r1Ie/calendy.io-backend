@@ -12,7 +12,7 @@ import (
 type CtxAttrFunc func(ctx context.Context) (slog.Attr, bool)
 
 func New(ctxAttrs ...CtxAttrFunc) {
-	opts := &slog.HandlerOptions{Level: level()}
+	opts := &slog.HandlerOptions{Level: level(), AddSource: true, ReplaceAttr: clipAttr}
 
 	var handler slog.Handler = slog.NewJSONHandler(os.Stdout, opts)
 
@@ -61,4 +61,26 @@ func (h *ctxHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 func (h *ctxHandler) WithGroup(name string) slog.Handler {
 	return &ctxHandler{Handler: h.Handler.WithGroup(name), ctxAttrs: h.ctxAttrs}
+}
+
+const maxAttrBytes = 1000
+
+func clipAttr(_ []string, a slog.Attr) slog.Attr {
+	switch a.Value.Kind() {
+	case slog.KindString:
+		if s := a.Value.String(); len(s) > maxAttrBytes {
+			return slog.String(a.Key, strings.ToValidUTF8(s[:maxAttrBytes], "")+"...[clipped]")
+		}
+	case slog.KindAny:
+		switch v := a.Value.Any().(type) {
+		case []byte:
+			return slog.String(a.Key, "[bytes omitted]")
+		case error:
+			if s := v.Error(); len(s) > maxAttrBytes {
+				return slog.String(a.Key, strings.ToValidUTF8(s[:maxAttrBytes], "")+"...[clipped]")
+			}
+		}
+	}
+
+	return a
 }

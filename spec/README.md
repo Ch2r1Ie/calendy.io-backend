@@ -21,6 +21,7 @@ in `main.go` has a file here.
 | [event-type-hidden.txt](event-type-hidden.txt) | POST /api/event-type/:id/hidden   (turn a link on or off for guests) |
 | [event-type-duplicate.txt](event-type-duplicate.txt) | POST /api/event-type/:id/duplicate   (copy a link) |
 | [event-type-delete.txt](event-type-delete.txt) | POST /api/event-type/:id/delete   (delete a link) |
+| [event-type-checkout-image.txt](event-type-checkout-image.txt) | POST /api/event-type/checkout-image   (upload a checkout image) |
 | [schedule-list.txt](schedule-list.txt) | GET /api/schedule   (the signed-in user's availability schedules) |
 | [schedule-create.txt](schedule-create.txt) | POST /api/schedule   (create a schedule) |
 | [schedule-update.txt](schedule-update.txt) | POST /api/schedule/:id   (save a schedule) |
@@ -32,6 +33,9 @@ in `main.go` has a file here.
 | [time-off-update.txt](time-off-update.txt) | POST /api/time-off/:id   (edit a time off entry) |
 | [time-off-delete.txt](time-off-delete.txt) | POST /api/time-off/:id/delete   (delete a time off entry) |
 | [time-off-holidays.txt](time-off-holidays.txt) | POST /api/time-off/holidays   (replace the blocked holidays of one country) |
+| [pass.txt](pass.txt) | /api/offer, /api/pass, /api/public/pass/:code, offers and buy routes   (packages, memberships) |
+| [payment-history.txt](payment-history.txt) | GET /api/payment   (the host's payments, refunds and amounts owed) |
+| [reminders.txt](reminders.txt) | the cron/ program   (24 hour and 1 hour reminders, no HTTP route) |
 | [booking-list.txt](booking-list.txt) | GET /api/booking   (bookings by tab, paged) |
 | [booking-range.txt](booking-range.txt) | GET /api/booking/range   (bookings for the calendar view) |
 | [booking-cancel.txt](booking-cancel.txt) | POST /api/booking/:id/cancel   (host cancels a booking) |
@@ -41,6 +45,7 @@ in `main.go` has a file here.
 | [public-user-profile.txt](public-user-profile.txt) | GET /api/public/user/:handle   (a person's public booking page) |
 | [public-user-link.txt](public-user-link.txt) | GET /api/public/user/:handle/link/:link   (one personal booking link) |
 | [public-user-slots.txt](public-user-slots.txt) | GET /api/public/user/:handle/link/:link/slots   (free start times) |
+| [public-user-occurrences.txt](public-user-occurrences.txt) | GET /api/public/user/:handle/link/:link/occurrences   (check a weekly series) |
 | [public-user-book.txt](public-user-book.txt) | POST /api/public/user/:handle/link/:link/book   (a guest books a personal link) |
 | [calendar-overview.txt](calendar-overview.txt) | Calendar app contract (Google, Outlook, Apple): config, storage, reconnect/1019, Busy/AddBookingEvents, Google Meet |
 | [calendar-list.txt](calendar-list.txt) | GET /api/calendar   (the signed-in user's calendar connections) |

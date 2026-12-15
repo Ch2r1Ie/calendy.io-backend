@@ -31,7 +31,7 @@ FLOW
        |
        v
   confirm: status accepted
-  decline: status canceled, cancel_reason, canceled_at
+  decline: status canceled, cancel_reason
   (only if the status has not changed in between, else 1011)
        |
        v

@@ -1,0 +1,31 @@
+GET /api/public/user/:handle/link/:link/occurrences?start=&count=&duration=   (check a weekly series before booking)
+==================
+Sources: app/booking/handler.go (Occurrences), series.go (Occurrences, seriesStarts, sessionStarts), book.go (checkSlot)
+         db/repo/user.go (UserByHandle), event_type.go (EventTypeBySlug), main.go
+
+Route: no auth; per-path rate limiter, cross-origin check (main.go).
+
+Responses: success is HTTP 200 {code: "0000", message: "Success", data: ...}.
+Errors from the service are HTTP 500 with their code: 1001 invalid request, 1010 not found, 9999 anything else.
+
+
+FLOW
+
+  Query: start (RFC 3339, the first session), count, duration? (as in public-user-slots.txt)
+       +-- start is not RFC 3339                                     -> 1001
+  user and link as in public-user-link.txt                           -> 1010
+       |
+       v
+  count must be 2..recurring.maxOccurrences of the link; a link that is not recurring has no valid count -> 1001
+       |
+       v
+  For each of the count starts (session i: start + i * intervalWeeks weeks, same wall-clock time in the link's
+  timeZone) run the same check the booking runs (checkSlot): open time, dates rules, busy time with the buffers.
+  Only session 1 also has to meet minNoticeMinutes and the 60 day window.
+       +-- a calendar or database error                              -> 9999 (a taken time is not an error)
+       |
+       v
+  data: {occurrences: [{start, end, available}, ...]}   UTC, in order; available false = that date is taken
+
+  Nothing is reserved. The guest page shows the list and blocks the booking while any session is unavailable;
+  the book route checks again.

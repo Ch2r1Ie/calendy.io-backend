@@ -14,6 +14,8 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 
 	"backend/http/httpx"
+
+	"github.com/go-resty/resty/v2"
 )
 
 type Client interface {
@@ -28,14 +30,14 @@ type client struct {
 	issuer     string
 	serviceKey string
 	keys       *oidc.RemoteKeySet
-	http       *http.Client
+	http       *resty.Client
 	now        func() time.Time
 }
 
 func New(projectURL, serviceKey string, now func() time.Time) Client {
 	base := strings.TrimRight(projectURL, "/")
-	hc := &http.Client{Timeout: httpTimeout}
-	ctx := oidc.ClientContext(context.Background(), hc)
+	hc := httpx.NewClient(httpTimeout)
+	ctx := oidc.ClientContext(context.Background(), hc.GetClient())
 
 	return &client{
 		projectURL: base,

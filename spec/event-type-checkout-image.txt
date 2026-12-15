@@ -1,0 +1,10 @@
+POST /api/event-type/checkout-image   (auth, body limit 2M)
+
+Sources: app/event_type/handler.go (UploadCheckoutImage), service.go (SaveCheckoutImage), app/image.go.
+
+Body: raw JPEG or PNG bytes (Content-Type image/jpeg or image/png).
+Rules: same as the profile photo - up to 4096 px a side, 16 MP, 6 MB after re-encoding; invalid -> 1001.
+Effect: re-encodes and uploads to the profile-photos bucket at <userId>/checkout/<random>.<ext>.
+Response: {"url": "<public url>"}. Save the url as payment.checkout.imageUrl on the link.
+
+The saved URL must start with the storage public URL for <userId>/checkout/, otherwise saving the event type returns 1001.

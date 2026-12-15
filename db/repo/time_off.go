@@ -23,7 +23,7 @@ var _ TimeOffRepository = (*Repo)(nil)
 const (
 	timeOffDate           = "2006-01-02"
 	timeOffColumns        = "id, user_id, to_char(start_date, 'YYYY-MM-DD'), to_char(end_date, 'YYYY-MM-DD'), time_zone, reason, note, created_at, updated_at"
-	timeOffHolidayColumns = "id, user_id, country, to_char(holiday_date, 'YYYY-MM-DD'), name, time_zone, created_at"
+	timeOffHolidayColumns = "user_id, country, to_char(holiday_date, 'YYYY-MM-DD'), name, time_zone, created_at"
 )
 
 func (r *Repo) TimeOffs(ctx context.Context, userID int64) ([]TblTimeOff, error) {
@@ -279,5 +279,5 @@ func scanTimeOff(s scanner, t *TblTimeOff) error {
 }
 
 func scanTimeOffHoliday(s scanner, h *TblTimeOffHoliday) error {
-	return s.Scan(&h.ID, &h.UserID, &h.Country, &h.Date, &h.Name, &h.TimeZone, &h.CreatedAt)
+	return s.Scan(&h.UserID, &h.Country, &h.Date, &h.Name, &h.TimeZone, &h.CreatedAt)
 }

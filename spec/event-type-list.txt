@@ -49,3 +49,8 @@ FLOW
   priceCents is in the currency's smallest unit (cents; whole yen for jpy).
   Set by create and update (event-type-create.txt, event-type-update.txt);
   duplicate copies them.
+
+Added fields on every event type: "minNoticeMinutes": 0, "bufferBeforeMinutes": 0, "bufferAfterMinutes": 0, "recurring": null (or {intervalWeeks, maxOccurrences}), "dates": {} (or {from?, to?, only?, timeFrom?, timeTo?} with empty
+fields left out), "confirmationMessage": "", "confirmationTitle": "".
+payment may also carry "durationPrices": {"30": 2500, "60": 4000} (omitted when the link has one length) and
+"checkout": {"methods": ["card"], "title": "", "message": "", "imageUrl": ""}.

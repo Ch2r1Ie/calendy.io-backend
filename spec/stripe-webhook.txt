@@ -8,7 +8,9 @@ Sources: app/booking/handler.go (StripeWebhook), payment.go (Webhook, settle,
 Route: no auth, body limit 256K, per-path rate limiter (main.go). Called by
 Stripe, server to server (no browser Origin, so the cross-origin check passes).
 Register it in the Stripe dashboard as a Connect webhook for
-checkout.session.completed and checkout.session.expired; its signing secret is
+checkout.session.completed, checkout.session.expired, invoice.paid and
+customer.subscription.deleted (the last two renew or end memberships, see
+spec/pass.txt); its signing secret is
 STRIPE_WEBHOOK_SECRET.
 
 Before the handler runs:

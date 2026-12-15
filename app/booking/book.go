@@ -4,6 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"math"
+	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -17,6 +22,11 @@ type offer struct {
 	dur       time.Duration
 	rule      *seatRule
 	showSeats bool
+	notice    time.Duration
+	before    time.Duration
+	after     time.Duration
+	dates     repo.DateRules
+	zone      *time.Location
 }
 
 type guest struct {
@@ -121,13 +131,13 @@ func parseGuest(req BookRequest, questions []repo.Question) (guest, error) {
 			}
 
 			g.guests = list
-		case repo.QuestionShort, repo.QuestionLong:
+		case repo.QuestionShort, repo.QuestionLong, repo.QuestionNumber, repo.QuestionURL, repo.QuestionDate, repo.QuestionCheck:
 			if q.Hidden {
 				continue
 			}
 
 			v := strings.TrimSpace(req.Answers[q.ID])
-			if utf8.RuneCountInString(v) > maxNotesRunes || (q.Required && v == "") {
+			if utf8.RuneCountInString(v) > maxNotesRunes || (q.Required && v == "") || !validAnswer(q.Type, v) || (q.Required && q.Type == repo.QuestionCheck && v != "Yes") {
 				return guest{}, &app.Err_InvalidRequest
 			}
 
@@ -141,44 +151,37 @@ func parseGuest(req BookRequest, questions []repo.Question) (guest, error) {
 	return g, nil
 }
 
-func (s *Service) book(ctx context.Context, o offer, g guest, tpl repo.TblBooking) (repo.TblBooking, bool, error) {
-	s.expireUnpaid(ctx)
-	now := s.now().UTC()
-	if g.start.Before(now.Add(minNotice)) || g.start.After(now.Add(bookingWindow)) {
-		return repo.TblBooking{}, false, &app.Err_SlotUnavailable
+func (s *Service) checkSlot(ctx context.Context, o offer, start, now time.Time, inWindow bool) error {
+	if inWindow && (start.Before(now.Add(o.notice)) || !start.Before(now.Add(bookingWindow))) {
+		return &app.Err_SlotUnavailable
 	}
 
-	end := g.start.Add(o.dur)
-	host, found, _, err := s.slotHost(ctx, o.userID, g.start, end, false, nil)
+	if !o.allows(start, o.dur) {
+		return &app.Err_SlotUnavailable
+	}
+
+	host, found, _, err := s.slotHost(ctx, o.userID, start, start.Add(o.dur), false, nil)
 	if err != nil {
-		return repo.TblBooking{}, false, err
+		return err
 	}
 
-	if !found || len(starts(host.open, o.dur, g.start, g.start.Add(time.Nanosecond))) == 0 {
-		return repo.TblBooking{}, false, &app.Err_SlotUnavailable
+	if !found || len(starts(host.open, o.dur, start, start.Add(time.Nanosecond))) == 0 {
+		return &app.Err_SlotUnavailable
 	}
 
-	free, err := s.unblocked(ctx, o.userID, g.start, o.dur, o.rule)
+	free, err := s.unblocked(ctx, o, start)
 	if err != nil {
-		return repo.TblBooking{}, false, err
+		return err
 	}
 
 	if !free {
-		return repo.TblBooking{}, false, &app.Err_SlotUnavailable
+		return &app.Err_SlotUnavailable
 	}
 
-	guard := func(busy []repo.Busy) error {
-		busy, _, _ = shareSeats(busy, nil, o.rule)
-		if app.Overlaps(busyByHost(busy)[o.userID], g.start, end) {
-			return repo.ErrSlotTaken
-		}
+	return nil
+}
 
-		return nil
-	}
-
-	tpl.UID = app.RandomToken(uidBytes)
-	tpl.StartAt, tpl.EndAt = g.start, end
-
+func fillGuest(tpl *repo.TblBooking, g guest, now time.Time) {
 	if len(g.guests) > 0 {
 		tpl.GuestEmails, _ = json.Marshal(g.guests)
 	}
@@ -189,12 +192,43 @@ func (s *Service) book(ctx context.Context, o offer, g guest, tpl repo.TblBookin
 
 	tpl.AttendeeName, tpl.AttendeeEmail, tpl.AttendeePhone, tpl.AttendeeTimeZone, tpl.Notes = g.name, g.email, g.phone, g.zone, g.notes
 	tpl.CreatedAt = now
-	b, err := s.bookings.AddBooking(ctx, tpl, o.userID, guard)
+}
+
+func (s *Service) book(ctx context.Context, o offer, g guest, tpl repo.TblBooking) (repo.TblBooking, bool, error) {
+	s.expireUnpaid(ctx)
+	now := s.now().UTC()
+
+	if err := s.checkSlot(ctx, o, g.start, now, true); err != nil {
+		return repo.TblBooking{}, false, err
+	}
+
+	end := g.start.Add(o.dur)
+
+	guard := func(busy []repo.Busy) error {
+		busy, _, _ = shareSeats(busy, nil, o.rule)
+		if app.Overlaps(busyByHost(busy)[o.userID], g.start.Add(-o.before), end.Add(o.after)) {
+			return repo.ErrSlotTaken
+		}
+
+		return nil
+	}
+
+	tpl.UID = app.RandomToken(uidBytes)
+	tpl.StartAt, tpl.EndAt = g.start, end
+
+	fillGuest(&tpl, g, now)
+	b, err := s.bookings.AddBooking(ctx, tpl, o.userID, repo.Buffer{Before: o.before, After: o.after}, guard)
 	if errors.Is(err, repo.ErrSlotTaken) {
 		return repo.TblBooking{}, false, &app.Err_SlotUnavailable
 	}
 
+	if errors.Is(err, repo.ErrPassExhausted) {
+		return repo.TblBooking{}, false, &app.Err_PassInvalid
+	}
+
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to create the booking", app.ErrAttr(err), slog.Int64("host_id", o.userID), slog.Int64("event_type_id", tpl.EventTypeID))
+
 		return repo.TblBooking{}, false, err
 	}
 
@@ -216,22 +250,76 @@ func (s *Service) blocked(ctx context.Context, userIDs []int64, from, to time.Ti
 	return out, nil
 }
 
-func (s *Service) unblocked(ctx context.Context, userID int64, start time.Time, dur time.Duration, rule *seatRule) (bool, error) {
-	end := start.Add(dur)
-	ids := []int64{userID}
-	busy, err := s.blocked(ctx, ids, start, end)
+func (s *Service) unblocked(ctx context.Context, o offer, start time.Time) (bool, error) {
+	from, to := start.Add(-o.before), start.Add(o.dur+o.after)
+	ids := []int64{o.userID}
+	busy, err := s.blocked(ctx, ids, from, to)
 	if err != nil {
 		return false, err
 	}
 
-	if rule != nil {
-		held, err := s.bookings.HostBusy(ctx, ids, start, end)
-		if err != nil {
-			return false, err
-		}
+	held, err := s.bookings.HostBusy(ctx, ids, from, to)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to check whether the requested time is still free", app.ErrAttr(err), slog.Int64("host_id", o.userID))
 
-		_, busy, _ = shareSeats(held, busy, rule)
+		return false, err
 	}
 
-	return !app.Overlaps(busyByHost(busy)[userID], start, end), nil
+	held, busy, _ = shareSeats(held, busy, o.rule)
+
+	return !app.Overlaps(busyByHost(append(held, busy...))[o.userID], from, to), nil
+}
+
+func validAnswer(kind, v string) bool {
+	if v == "" {
+		return true
+	}
+
+	switch kind {
+	case repo.QuestionNumber:
+		f, err := strconv.ParseFloat(v, 64)
+		return err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) && !strings.ContainsAny(v, "xXpP_") && utf8.RuneCountInString(v) <= 30
+	case repo.QuestionURL:
+		u, err := url.Parse(v)
+		return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+	case repo.QuestionDate:
+		_, err := time.Parse("2006-01-02", v)
+		return err == nil
+	case repo.QuestionCheck:
+		return v == "Yes" || v == "No"
+	}
+
+	return true
+}
+
+func (o offer) allows(t time.Time, dur time.Duration) bool {
+	d := o.dates
+	if d.From == "" && d.To == "" && len(d.Only) == 0 && d.TimeFrom == "" {
+		return true
+	}
+
+	zone := o.zone
+	if zone == nil {
+		zone = time.UTC
+	}
+
+	local := t.In(zone)
+	day := local.Format("2006-01-02")
+
+	if (d.From != "" && day < d.From) || (d.To != "" && day > d.To) {
+		return false
+	}
+
+	if len(d.Only) > 0 && !slices.Contains(d.Only, day) {
+		return false
+	}
+
+	if d.TimeFrom == "" {
+		return true
+	}
+
+	start := local.Format("15:04")
+	end := local.Add(dur).Format("15:04")
+
+	return start >= d.TimeFrom && start < d.TimeTo && (end <= d.TimeTo && end > start)
 }

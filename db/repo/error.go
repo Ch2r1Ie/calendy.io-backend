@@ -11,9 +11,11 @@ var (
 	ErrNotFound  = errors.New("repo: not found")
 	ErrDuplicate = errors.New("repo: duplicate entry")
 	ErrLimit     = errors.New("repo: limit reached")
+	ErrInUse     = errors.New("repo: still referenced")
 
 	ErrEmailNotVerified = errors.New("repo: email not verified")
 	ErrSlotTaken        = errors.New("repo: slot taken")
+	ErrPassExhausted    = errors.New("repo: pass has no credit left")
 	ErrTimeOffOverlap   = errors.New("repo: time off overlaps another entry")
 	ErrTimeOffLimit     = errors.New("repo: time off limit reached")
 )
@@ -28,6 +30,8 @@ func translate(err error) error {
 		return ErrNotFound
 	case errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation:
 		return ErrDuplicate
+	case errors.As(err, &pgErr) && pgErr.Code == pgForeignKeyViolation:
+		return ErrInUse
 	default:
 		return err
 	}

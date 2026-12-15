@@ -1,11 +1,8 @@
 package user
 
 import (
-	"bytes"
 	"context"
-	"image"
-	"image/jpeg"
-	"image/png"
+	"log/slog"
 	"strconv"
 	"strings"
 
@@ -19,6 +16,8 @@ func (s *Service) RemovePhoto(ctx context.Context, userID int64) (Profile, error
 	}
 
 	if err := s.profiles.SetPicture(ctx, userID, "", s.now().UTC()); err != nil {
+		slog.ErrorContext(ctx, "failed to remove the user's profile photo", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return Profile{}, err
 	}
 
@@ -28,33 +27,11 @@ func (s *Service) RemovePhoto(ctx context.Context, userID int64) (Profile, error
 }
 
 func (s *Service) SavePhoto(ctx context.Context, userID int64, data []byte) (Profile, error) {
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 4096 || cfg.Height > 4096 || int64(cfg.Width)*int64(cfg.Height) > 16000000 || (format != "jpeg" && format != "png") {
-		return Profile{}, &app.Err_InvalidRequest
-	}
-
-	img, _, err := image.Decode(bytes.NewReader(data))
+	encoded, ext, contentType, err := app.ReencodeImage(data)
 	if err != nil {
-		return Profile{}, &app.Err_InvalidRequest
-	}
+		slog.ErrorContext(ctx, "failed to process the uploaded profile photo", app.ErrAttr(err), slog.Int64("user_id", userID))
 
-	var encoded bytes.Buffer
-	ext, contentType := "jpg", "image/jpeg"
-
-	if format == "png" {
-		ext, contentType = "png", "image/png"
-		err = png.Encode(&encoded, img)
-	} else {
-		options := &jpeg.Options{Quality: 90}
-		err = jpeg.Encode(&encoded, img, options)
-	}
-
-	if err != nil {
-		return Profile{}, &app.Err_InvalidRequest
-	}
-
-	if encoded.Len() > 6_000_000 {
-		return Profile{}, &app.Err_InvalidRequest
+		return Profile{}, err
 	}
 
 	u, err := s.currentUser(ctx, userID)
@@ -63,13 +40,18 @@ func (s *Service) SavePhoto(ctx context.Context, userID int64, data []byte) (Pro
 	}
 
 	path := strconv.FormatInt(userID, 10) + "/" + app.RandomToken(18) + "." + ext
-	url, err := s.photos.Upload(ctx, path, encoded.Bytes(), contentType)
+	url, err := s.photos.Upload(ctx, path, encoded, contentType)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to upload the profile photo", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return Profile{}, err
 	}
 
 	if err = s.profiles.SetPicture(ctx, userID, url, s.now().UTC()); err != nil {
-		_ = s.photos.Delete(ctx, path)
+		if derr := s.photos.Delete(ctx, path); derr != nil {
+			slog.ErrorContext(ctx, "failed to clean up the uploaded photo after the profile could not be updated", app.ErrAttr(derr), slog.Int64("user_id", userID))
+		}
+
 		return Profile{}, err
 	}
 
@@ -80,7 +62,9 @@ func (s *Service) SavePhoto(ctx context.Context, userID int64, data []byte) (Pro
 
 func (s *Service) deletePhoto(ctx context.Context, picture string, userID int64) {
 	if path := photoPath(picture, userID); path != "" {
-		_ = s.photos.Delete(ctx, path)
+		if err := s.photos.Delete(ctx, path); err != nil {
+			slog.ErrorContext(ctx, "failed to delete the user's previous profile photo", app.ErrAttr(err), slog.Int64("user_id", userID))
+		}
 	}
 }
 

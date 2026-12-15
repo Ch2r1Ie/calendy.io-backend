@@ -48,7 +48,15 @@ func (h *Handler) Callback(c echo.Context) error {
 		value = ck.Value
 	}
 
-	dest := h.svc.Callback(c.Request().Context(), c.Param("provider"), c.QueryParam("code"), c.QueryParam("error"), c.QueryParam("state"), value)
+	dest := h.svc.Callback(
+		c.Request().Context(),
+		c.Param("provider"),
+		c.QueryParam("code"),
+		c.QueryParam("error"),
+		c.QueryParam("state"),
+		value,
+	)
+
 	c.SetCookie(app.StateCookie(cookieName, cookiePath, "", -1, h.cookieSecure))
 	return c.Redirect(http.StatusFound, dest)
 }

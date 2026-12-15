@@ -34,7 +34,6 @@ func (h *Handler) Create(c echo.Context) error {
 	userID := middleware.UserID(c)
 
 	var req CreateRequest
-
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
@@ -57,7 +56,6 @@ func (h *Handler) Update(c echo.Context) error {
 	}
 
 	var req UpdateRequest
-
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}

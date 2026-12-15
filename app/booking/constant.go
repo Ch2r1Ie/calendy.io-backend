@@ -3,22 +3,22 @@ package booking
 import "time"
 
 const (
-	minNotice      = 60 * time.Minute
-	bookingWindow  = 60 * 24 * time.Hour
-	maxSpan        = 62 * 24 * time.Hour
-	listPageSize   = 50
-	rangeLimit     = 500
-	maxNameRunes   = 100
-	maxPhoneRunes  = 30
-	maxGuests      = 10
-	maxNotesRunes  = 1000
-	maxReasonRunes = 500
-	uidBytes       = 16
-	maxUIDRunes    = 64
-	maxHandleRunes = 40
-	maxSlugRunes   = 64
-	dateLayout     = "2006-01-02"
-	syncTimeout    = 45 * time.Second
+	bookingWindow   = 60 * 24 * time.Hour
+	maxSpan         = 62 * 24 * time.Hour
+	listPageSize    = 50
+	maxWebhookBytes = 1 << 20
+	rangeLimit      = 500
+	maxNameRunes    = 100
+	maxPhoneRunes   = 30
+	maxGuests       = 10
+	maxNotesRunes   = 1000
+	maxReasonRunes  = 500
+	uidBytes        = 16
+	maxUIDRunes     = 64
+	maxHandleRunes  = 40
+	maxSlugRunes    = 64
+	dateLayout      = "2006-01-02"
+	syncTimeout     = 45 * time.Second
 
 	locationMeet     = "google-meet"
 	locationInPerson = "in-person"
@@ -31,6 +31,7 @@ const (
 	reasonUnpaid        = "Payment not completed"
 	paymentPending      = "pending"
 	paymentPaid         = "paid"
+	paymentRefundDue    = "refund-due"
 	paymentRefunded     = "refunded"
 	paymentExpired      = "expired"
 )

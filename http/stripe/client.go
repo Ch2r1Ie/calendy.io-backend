@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"backend/http/httpx"
+
+	"github.com/go-resty/resty/v2"
 )
 
 type Client interface {
@@ -20,35 +22,88 @@ type Client interface {
 	Checkout(ctx context.Context, account, sessionID string) (CheckoutState, error)
 	ExpireCheckout(ctx context.Context, account, sessionID string) error
 	Refund(ctx context.Context, account, paymentIntentID string) error
+	Subscription(ctx context.Context, account, subscriptionID string) (SubscriptionState, error)
+	CancelSubscriptionAtPeriodEnd(ctx context.Context, account, subscriptionID string) error
 	VerifyEvent(payload []byte, signature string, now time.Time) (Event, error)
 }
 
 type client struct {
 	secretKey     string
 	webhookSecret string
+	apiVersion    string
 	baseURL       string
-	http          *http.Client
+	http          *resty.Client
 }
 
-func New(secretKey, webhookSecret string) Client {
-	return &client{secretKey: secretKey, webhookSecret: webhookSecret, baseURL: apiBaseURL, http: httpx.NewClient(requestTimeout)}
+func New(secretKey, webhookSecret, apiVersion string) Client {
+	return &client{secretKey: secretKey, webhookSecret: webhookSecret, apiVersion: apiVersion, baseURL: apiBaseURL, http: httpx.NewClient(requestTimeout)}
 }
 
 func (c *client) CreateCheckout(ctx context.Context, account string, in CheckoutInput) (Checkout, error) {
 	form := url.Values{}
 	form.Set("success_url", in.SuccessURL)
 	form.Set("cancel_url", in.CancelURL)
-	form.Set("client_reference_id", in.Reference)
-	form.Set("metadata[booking_uid]", in.Reference)
+	if in.Reference != "" {
+		form.Set("client_reference_id", in.Reference)
+		form.Set("metadata[reference]", in.Reference)
+	}
+
 	form.Set("expires_at", strconv.FormatInt(in.ExpiresAt.Unix(), 10))
-	form.Set("payment_method_types[0]", "card")
+	methods := in.Methods
+	if in.Monthly {
+		methods = []string{"card"}
+	}
+
+	if len(methods) == 0 {
+		methods = []string{"card"}
+	}
+
+	for i, m := range methods {
+		form.Set("payment_method_types["+strconv.Itoa(i)+"]", m)
+	}
+
 	form.Set("mode", "payment")
+
+	if in.Monthly {
+		form.Set("mode", "subscription")
+	}
+
 	form.Set("customer_email", in.Email)
-	form.Set("line_items[0][quantity]", "1")
-	form.Set("line_items[0][price_data][currency]", in.Currency)
-	form.Set("line_items[0][price_data][unit_amount]", strconv.Itoa(in.AmountCents))
-	form.Set("line_items[0][price_data][product_data][name]", in.Description)
-	form.Set("payment_intent_data[description]", in.Description)
+	if !in.Monthly {
+		form.Set("payment_intent_data[description]", in.Description)
+	}
+
+	next := 0
+	lines := make([]Line, 0, len(in.Extras)+1)
+
+	if in.AmountCents > 0 {
+		lines = append(lines, Line{Name: in.Description, Cents: in.AmountCents})
+	}
+
+	lines = append(lines, in.Extras...)
+
+	for _, l := range lines {
+		key := "line_items[" + strconv.Itoa(next) + "]"
+		form.Set(key+"[quantity]", "1")
+		form.Set(key+"[price_data][currency]", in.Currency)
+		form.Set(key+"[price_data][unit_amount]", strconv.Itoa(l.Cents))
+		form.Set(key+"[price_data][product_data][name]", l.Name)
+
+		if in.Monthly && next == 0 {
+			form.Set(key+"[price_data][recurring][interval]", "month")
+		}
+
+		next++
+	}
+
+	if in.Message != "" {
+		form.Set("custom_text[submit][message]", in.Message)
+	}
+
+	if in.ImageURL != "" {
+		form.Set("line_items[0][price_data][product_data][images][0]", in.ImageURL)
+	}
+
 	var out sessionResponse
 
 	if err := c.do(ctx, http.MethodPost, "/v1/checkout/sessions", account, form, &out); err != nil {
@@ -71,7 +126,7 @@ func (c *client) Checkout(ctx context.Context, account, sessionID string) (Check
 		return CheckoutState{}, err
 	}
 
-	state := CheckoutState{Status: out.Status, PaymentStatus: out.PaymentStatus}
+	state := CheckoutState{Status: out.Status, PaymentStatus: out.PaymentStatus, SubscriptionID: expandedID(out.Subscription), InvoiceID: expandedID(out.Invoice), AmountCents: out.AmountTotal, Currency: out.Currency}
 	var intent intentResponse
 
 	if decodeExpanded(out.PaymentIntent, &intent) {
@@ -85,10 +140,32 @@ func (c *client) ExpireCheckout(ctx context.Context, account, sessionID string) 
 	return c.do(ctx, http.MethodPost, "/v1/checkout/sessions/"+url.PathEscape(sessionID)+"/expire", account, url.Values{}, nil)
 }
 
+func (c *client) Subscription(ctx context.Context, account, subscriptionID string) (SubscriptionState, error) {
+	var out subscriptionResponse
+
+	if err := c.do(ctx, http.MethodGet, "/v1/subscriptions/"+url.PathEscape(subscriptionID), account, nil, &out); err != nil {
+		return SubscriptionState{}, err
+	}
+
+	start, end := out.CurrentPeriodStart, out.CurrentPeriodEnd
+	if len(out.Items.Data) > 0 && out.Items.Data[0].CurrentPeriodEnd > 0 {
+		start, end = out.Items.Data[0].CurrentPeriodStart, out.Items.Data[0].CurrentPeriodEnd
+	}
+
+	return SubscriptionState{Status: out.Status, PeriodStart: time.Unix(start, 0).UTC(), PeriodEnd: time.Unix(end, 0).UTC(), CancelAtPeriodEnd: out.CancelAtPeriodEnd}, nil
+}
+
+func (c *client) CancelSubscriptionAtPeriodEnd(ctx context.Context, account, subscriptionID string) error {
+	form := url.Values{}
+	form.Set("cancel_at_period_end", "true")
+
+	return c.do(ctx, http.MethodPost, "/v1/subscriptions/"+url.PathEscape(subscriptionID), account, form, nil)
+}
+
 func (c *client) Refund(ctx context.Context, account, paymentIntentID string) error {
 	form := url.Values{}
 	form.Set("payment_intent", paymentIntentID)
-	return c.do(ctx, http.MethodPost, "/v1/refunds", account, form, nil)
+	return c.send(ctx, http.MethodPost, "/v1/refunds", account, "refund-"+paymentIntentID, form, nil)
 }
 
 func (c *client) VerifyEvent(payload []byte, signature string, now time.Time) (Event, error) {
@@ -146,14 +223,42 @@ func (c *client) VerifyEvent(payload []byte, signature string, now time.Time) (E
 		return Event{}, errSignature
 	}
 
-	return Event{ID: raw.ID, Type: raw.Type, Account: raw.Account, ObjectID: raw.Data.Object.ID}, nil
+	o := raw.Data.Object
+	ev := Event{
+		ID: raw.ID, Type: raw.Type, Account: raw.Account, ObjectID: o.ID,
+		SubscriptionID: expandedID(o.Subscription), AmountPaidCents: o.AmountPaid, Currency: o.Currency,
+		PaymentIntentID: expandedID(o.PaymentIntent), BillingReason: o.BillingReason,
+	}
+
+	if strings.HasPrefix(raw.Type, "invoice.") {
+		ev.InvoiceID = o.ID
+
+		if len(o.Lines.Data) > 0 && o.Lines.Data[0].Period.End > 0 {
+			ev.PeriodStart = time.Unix(o.Lines.Data[0].Period.Start, 0).UTC()
+			ev.PeriodEnd = time.Unix(o.Lines.Data[0].Period.End, 0).UTC()
+		}
+	}
+
+	return ev, nil
 }
 
 func (c *client) do(ctx context.Context, method, path, account string, form url.Values, result any) error {
-	r := httpx.Request{Method: method, URL: c.baseURL + path, Bearer: c.secretKey, Form: form}
+	return c.send(ctx, method, path, account, "", form, result)
+}
+
+func (c *client) send(ctx context.Context, method, path, account, idempotencyKey string, form url.Values, result any) error {
+	r := httpx.Request{Method: method, URL: c.baseURL + path, Bearer: c.secretKey, Form: form, Header: map[string]string{}}
 
 	if account != "" {
-		r.Header = map[string]string{"Stripe-Account": account}
+		r.Header["Stripe-Account"] = account
+	}
+
+	if c.apiVersion != "" {
+		r.Header["Stripe-Version"] = c.apiVersion
+	}
+
+	if idempotencyKey != "" {
+		r.Header["Idempotency-Key"] = idempotencyKey
 	}
 
 	err := httpx.Do(ctx, c.http, r, result)

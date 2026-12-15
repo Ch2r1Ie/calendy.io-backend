@@ -89,6 +89,7 @@ type Integrations struct {
 	StripeSecretKey   string `env:"STRIPE_SECRET_KEY"`
 	StripeRedirectURL string `env:"STRIPE_REDIRECT_URL"`
 	StripeWebhookKey  string `env:"STRIPE_WEBHOOK_SECRET"`
+	StripeAPIVersion  string `env:"STRIPE_API_VERSION"`
 }
 
 const keyBytes = 32

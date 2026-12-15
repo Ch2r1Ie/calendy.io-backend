@@ -26,7 +26,7 @@ FLOW
   user and link as in public-user-link.txt                      -> 1010
        |
        v
-  window = [max(from, now + 60 min), min(to, now + 60 days)]
+  window = [max(from, now + minNoticeMinutes), min(to, now + 60 days)]
   empty window -> data: {slots: []}
        |
        v
@@ -55,7 +55,7 @@ FLOW
   data: {slots: ["2026-12-10T02:30:00Z", ...]}   UTC, sorted
 
   Unpaid bookings (status awaiting-payment) block their time until they
-  expire; every call first cancels the ones past payment_expires_at.
+  expire; every call first cancels the ones older than the 33 minute payment hold (created_at).
 
   SEATS (link has seats.perSlot): bookings of this same link that start at the
   same time and have the same length share the slot. The slot stays listed
@@ -64,3 +64,9 @@ FLOW
   Other links, time off and other calendar events still block it.
   With seats.showAvailability the response adds
     seatsLeft: {"2026-12-10T02:30:00Z": 3, ...}   one entry per listed slot
+
+Buffer: a start is offered only if [start - bufferBeforeMinutes, end + bufferAfterMinutes] touches no busy span (bookings,
+time off, checked calendars). The buffer may reach outside the open hours; it is not added to the meeting's own length.
+Window: [max(from, now + minNoticeMinutes), min(to, now + 60 days)]. Each start is then kept only if the link's dates rules allow
+it: local date in the link timeZone >= from, <= to and in only (when set), and start and start+duration both within
+[timeFrom, timeTo) (when set).

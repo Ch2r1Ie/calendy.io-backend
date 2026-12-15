@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/url"
 	"slices"
 	"strings"
@@ -51,6 +52,10 @@ func (s *Service) CompleteOnboarding(ctx context.Context, userID int64, req Onbo
 		return &app.Err_NotFound
 	}
 
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to complete the user's onboarding", app.ErrAttr(err), slog.Int64("user_id", userID))
+	}
+
 	return err
 }
 
@@ -84,6 +89,8 @@ func (s *Service) SaveProfile(ctx context.Context, userID int64, req ProfileRequ
 	case errors.Is(err, repo.ErrNotFound):
 		return Profile{}, &app.Err_NotFound
 	case err != nil:
+		slog.ErrorContext(ctx, "failed to save the user's profile", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return Profile{}, err
 	}
 
@@ -112,8 +119,12 @@ func (s *Service) Delete(ctx context.Context, userID int64, subject string, req 
 	case errors.Is(err, repo.ErrNotFound):
 		return &app.Err_NotFound
 	case err != nil:
+		slog.ErrorContext(ctx, "failed to delete the user's account", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return err
 	}
+
+	slog.InfoContext(ctx, "user.deleted", slog.Int64("user_id", userID))
 
 	s.deletePhoto(ctx, u.Picture, userID)
 	return nil
@@ -123,6 +134,10 @@ func (s *Service) currentUser(ctx context.Context, userID int64) (repo.TblUser, 
 	u, err := s.users.User(ctx, userID)
 	if errors.Is(err, repo.ErrNotFound) {
 		return repo.TblUser{}, &app.Err_NotFound
+	}
+
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the signed-in user", app.ErrAttr(err), slog.Int64("user_id", userID))
 	}
 
 	return u, err

@@ -72,7 +72,7 @@ type UserRepository interface {
 var _ UserRepository = (*Repo)(nil)
 
 const userColumns = "users.id, users.email, users.name, users.picture, users.handle, users.headline, users.bio, users.location," +
-	" users.website, users.socials, users.time_zone, users.time_format, users.week_start, users.onboarded_at, users.created_at, users.updated_at"
+	" users.website, users.socials, users.time_zone, users.time_format, users.week_start, users.onboarded, users.created_at, users.updated_at"
 
 func (r *Repo) User(ctx context.Context, id int64) (TblUser, error) {
 	return queryOne(ctx, r.q, scanUser, "SELECT "+userColumns+" FROM users WHERE users.id = $1", id)
@@ -100,12 +100,26 @@ func (r *Repo) FindOrCreateUserByIdentity(ctx context.Context, id Identity, now 
 			return ErrEmailNotVerified
 		}
 
+		if _, err := tx.q.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", strings.ToLower(email)); err != nil {
+			return err
+		}
+
+		u, err = tx.userByIdentity(ctx, id.Provider, id.Subject)
+		if err == nil {
+			out = u
+			return nil
+		}
+
+		if !errors.Is(err, ErrNotFound) {
+			return err
+		}
+
 		u, err = tx.userByEmail(ctx, email)
 		if errors.Is(err, ErrNotFound) {
 			user := TblUser{
 				Email:     email,
-				Name:      id.Name,
-				Picture:   id.Picture,
+				Name:      limitRunes(id.Name, maxUserNameRunes),
+				Picture:   limitRunes(id.Picture, maxUserPictureLen),
 				CreatedAt: now,
 				UpdatedAt: now,
 			}
@@ -143,7 +157,7 @@ func (r *Repo) FindOrCreateUserByIdentity(ctx context.Context, id Identity, now 
 func (r *Repo) CompleteOnboarding(ctx context.Context, id int64, name, timeZone string, now time.Time) error {
 	return affectedOne(r.q.ExecContext(ctx,
 		"UPDATE users SET name = $2, time_zone = COALESCE(NULLIF($4, ''), time_zone),"+
-			" onboarded_at = COALESCE(onboarded_at, $3), updated_at = $3 WHERE id = $1",
+			" onboarded = true, updated_at = $3 WHERE id = $1",
 		id, name, now, timeZone,
 	))
 }
@@ -311,8 +325,22 @@ func scanUser(s scanner, u *TblUser) error {
 		&u.TimeZone,
 		&u.TimeFormat,
 		&u.WeekStart,
-		&u.OnboardedAt,
+		&u.Onboarded,
 		&u.CreatedAt,
 		&u.UpdatedAt,
 	)
+}
+
+const (
+	maxUserNameRunes  = 100
+	maxUserPictureLen = 2048
+)
+
+func limitRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+
+	return string(r[:n])
 }

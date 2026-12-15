@@ -26,7 +26,7 @@ FLOW
        +-- already canceled, or already ended -> 1011
        |
        v
-  UPDATE bookings SET status canceled, cancel_reason, canceled_at
+  UPDATE bookings SET status canceled, cancel_reason
   WHERE uid matches AND status is not canceled AND end_at > now
        +-- no row changed (canceled or ended in between) -> 1011
        |
@@ -59,3 +59,10 @@ FLOW
                ("No reason given" when empty), with a cancel.ics attachment
                (METHOD:CANCEL, SEQUENCE:1, STATUS:CANCELLED, UID <uid>@calendy).
     The guest gets no email; the page shows the result.
+
+
+Recurring bookings (added): Body field all (boolean, optional). With all true on a booking that belongs to a series,
+  every session of that series that has not ended and is not canceled is canceled in one UPDATE (CancelSeries),
+  whichever session :uid names (even one that already ended). Nothing left to cancel -> 1011. One cancellation
+  email per recipient lists the canceled sessions and carries one cancel.ics with an event per session; each
+  session releases its calendar event and meeting. all on a single booking behaves as without it.

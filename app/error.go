@@ -20,6 +20,7 @@ var (
 	Err_HandleTaken     = AppError{Code: "1018", Message: "username taken"}
 	Err_CalendarAuth    = AppError{Code: "1019", Message: "calendar access expired"}
 	Err_PaymentFailed   = AppError{Code: "1020", Message: "payment unavailable"}
+	Err_PassInvalid     = AppError{Code: "1023", Message: "pass not valid"}
 
 	Err_Unknown = AppError{Code: "9999", Message: "please contact admin"}
 )

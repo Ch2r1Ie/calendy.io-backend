@@ -1,6 +1,7 @@
 package booking
 
 import (
+	"backend/app"
 	"context"
 	"log/slog"
 	"time"
@@ -22,7 +23,7 @@ func shareSeats(bookings, blockers []repo.Busy, rule *seatRule) ([]repo.Busy, []
 	}
 
 	isSeat := func(b repo.Busy) bool {
-		return b.EventTypeID != nil && *b.EventTypeID == rule.link && b.EndAt.Sub(b.StartAt) == rule.dur
+		return b.EventTypeID == rule.link && b.EndAt.Sub(b.StartAt) == rule.dur
 	}
 
 	for _, b := range bookings {
@@ -59,17 +60,19 @@ func shareSeats(bookings, blockers []repo.Busy, rule *seatRule) ([]repo.Busy, []
 	return keptBookings, keptBlockers, taken
 }
 
-func (s *Service) seatedLink(ctx context.Context, b repo.TblBooking) int64 {
-	if b.EventTypeID == nil {
-		return 0
+func (s *Service) seatedLink(ctx context.Context, b repo.TblBooking) (int64, error) {
+	rules, err := s.bookings.LinkRules(ctx, b.EventTypeID)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the link rules to check seat sharing", app.ErrAttr(err), slog.Int64("booking_id", b.ID), slog.Int64("event_type_id", b.EventTypeID))
+
+		return 0, err
 	}
 
-	rules, err := s.bookings.LinkRules(ctx, *b.EventTypeID)
-	if err != nil || rules.SeatsPerSlot == 0 {
-		return 0
+	if rules.SeatsPerSlot == 0 {
+		return 0, nil
 	}
 
-	return *b.EventTypeID
+	return b.EventTypeID, nil
 }
 
 func (s *Service) seatLeader(ctx context.Context, sharedLink int64, b repo.TblBooking) (repo.SeatTaker, bool) {
@@ -79,7 +82,7 @@ func (s *Service) seatLeader(ctx context.Context, sharedLink int64, b repo.TblBo
 
 	takers, err := s.bookings.SeatTakers(ctx, sharedLink, b.StartAt)
 	if err != nil {
-		slog.WarnContext(ctx, "seat bookings not read")
+		slog.ErrorContext(ctx, "failed to load the people holding seats at this time", app.ErrAttr(err), slog.Int64("shared_link_id", sharedLink))
 		return repo.SeatTaker{}, false
 	}
 
@@ -93,17 +96,25 @@ func (s *Service) seatLeader(ctx context.Context, sharedLink int64, b repo.TblBo
 func (s *Service) otherGuests(ctx context.Context, b repo.TblBooking) ([]string, error) {
 	out := []string{}
 
-	if b.EventTypeID == nil || b.Status == repo.BookingCanceled {
+	if b.Status == repo.BookingCanceled {
 		return out, nil
 	}
 
-	rules, err := s.bookings.LinkRules(ctx, *b.EventTypeID)
-	if err != nil || rules.SeatsPerSlot == 0 || !rules.SeatsShowAttendees {
-		return out, nil
-	}
-
-	takers, err := s.bookings.SeatTakers(ctx, *b.EventTypeID, b.StartAt)
+	rules, err := s.bookings.LinkRules(ctx, b.EventTypeID)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the link rules to list the other guests", app.ErrAttr(err), slog.Int64("booking_id", b.ID))
+
+		return out, nil
+	}
+
+	if rules.SeatsPerSlot == 0 || !rules.SeatsShowAttendees {
+		return out, nil
+	}
+
+	takers, err := s.bookings.SeatTakers(ctx, b.EventTypeID, b.StartAt)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the other seat holders", app.ErrAttr(err))
+
 		return nil, err
 	}
 

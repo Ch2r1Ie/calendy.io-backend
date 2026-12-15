@@ -23,10 +23,12 @@ import (
 	"backend/app/availability"
 	"backend/app/booking"
 	"backend/app/calendar"
-	event_type "backend/app/event_type"
+	"backend/app/event_type"
 	"backend/app/insights"
 	"backend/app/integration"
 	"backend/app/notify"
+	"backend/app/pass"
+	"backend/app/payment"
 	"backend/app/timeoff"
 	"backend/app/user"
 	"backend/config"
@@ -68,16 +70,23 @@ func main() {
 
 	e.Server.Handler = crossOriginProtection(cfg, e)
 
-	go gracefully(e)
+	drained := make(chan struct{})
 
-	slog.Info("run at :" + cfg.Server.Port)
+	go func() {
+		gracefully(e)
+		close(drained)
+	}()
+
+	slog.Info("server.start", slog.String("addr", ":"+cfg.Server.Port))
 
 	if err := e.Server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		slog.Error("HTTP server ListenAndServe: " + err.Error())
+		slog.Error("http server stopped unexpectedly", app.ErrAttr(err))
 		return
 	}
 
-	slog.Info("bye")
+	<-drained
+
+	slog.Info("server.stopped")
 }
 
 func router(cfg config.Config) (*echo.Echo, func()) {
@@ -141,12 +150,13 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 	}
 
 	{
-		eventTypeService := event_type.NewService(repository, timer, integrationService, integrationService)
+		eventTypeService := event_type.NewService(repository, timer, integrationService, integrationService, storage.New(cfg.Supabase.URL, cfg.Supabase.ServiceRoleKey))
 		eventTypeHandler := event_type.NewHandler(eventTypeService)
 
 		e.GET("/api/event-type", eventTypeHandler.List, requireAuth)
-		e.POST("/api/event-type", eventTypeHandler.Create, middleware.BodyLimit("8K"), requireAuth)
-		e.POST("/api/event-type/:id/update", eventTypeHandler.Update, middleware.BodyLimit("8K"), requireAuth)
+		e.POST("/api/event-type", eventTypeHandler.Create, middleware.BodyLimit("64K"), requireAuth)
+		e.POST("/api/event-type/checkout-image", eventTypeHandler.UploadCheckoutImage, middleware.BodyLimit("2M"), requireAuth)
+		e.POST("/api/event-type/:id/update", eventTypeHandler.Update, middleware.BodyLimit("64K"), requireAuth)
 		e.POST("/api/event-type/:id/hidden", eventTypeHandler.SetHidden, middleware.BodyLimit("1K"), requireAuth)
 		e.POST("/api/event-type/:id/duplicate", eventTypeHandler.Duplicate, middleware.BodyLimit("1K"), requireAuth)
 		e.POST("/api/event-type/:id/delete", eventTypeHandler.Delete, middleware.BodyLimit("1K"), requireAuth)
@@ -194,10 +204,12 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 		var stripeClient stripe.Client
 
 		if integrationProviders["stripe"] != nil {
-			stripeClient = stripe.New(cfg.Integrations.StripeSecretKey, cfg.Integrations.StripeWebhookKey)
+			stripeClient = stripe.New(cfg.Integrations.StripeSecretKey, cfg.Integrations.StripeWebhookKey, cfg.Integrations.StripeAPIVersion)
 		}
 
-		payments := booking.Payments{Accounts: integrationService, Gateway: stripeClient, FrontendURL: cfg.Auth.FrontendURL}
+		passService := pass.NewService(repository, pass.Payments{Accounts: integrationService, Gateway: stripeClient, FrontendURL: cfg.Auth.FrontendURL}, bookingNotifier, timer)
+		passHandler := pass.NewHandler(passService)
+		payments := booking.Payments{Accounts: integrationService, Gateway: stripeClient, FrontendURL: cfg.Auth.FrontendURL, Passes: passService}
 		busy := []booking.BusyFunc{repository.TimeOffSpans, calendarService.Busy}
 		bookingService := booking.NewService(repository, repository, repository, bookingNotifier, calendarService, integrationService, payments, busy, timer)
 		bookingHandler := booking.NewHandler(bookingService)
@@ -213,7 +225,17 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 		e.GET("/api/public/user/:handle", bookingHandler.PublicUser)
 		e.GET("/api/public/user/:handle/link/:link", bookingHandler.PublicUserLink)
 		e.GET("/api/public/user/:handle/link/:link/slots", bookingHandler.UserSlots)
-		e.POST("/api/public/user/:handle/link/:link/book", bookingHandler.BookUser, middleware.BodyLimit("4K"))
+		e.GET("/api/public/user/:handle/link/:link/occurrences", bookingHandler.Occurrences)
+		e.GET("/api/public/user/:handle/link/:link/offers", passHandler.LinkOffers)
+		e.POST("/api/public/user/:handle/offers/:id/buy", passHandler.Buy, middleware.BodyLimit("4K"))
+		e.GET("/api/public/pass/:code", passHandler.Info)
+		e.POST("/api/public/pass/:code/cancel", passHandler.Cancel, middleware.BodyLimit("1K"))
+		e.GET("/api/offer", passHandler.Offers, requireAuth)
+		e.POST("/api/offer", passHandler.CreateOffer, middleware.BodyLimit("8K"), requireAuth)
+		e.POST("/api/offer/:id/update", passHandler.UpdateOffer, middleware.BodyLimit("8K"), requireAuth)
+		e.POST("/api/offer/:id/delete", passHandler.DeleteOffer, middleware.BodyLimit("1K"), requireAuth)
+		e.GET("/api/pass", passHandler.HostPasses, requireAuth)
+		e.POST("/api/public/user/:handle/link/:link/book", bookingHandler.BookUser, middleware.BodyLimit("64K"))
 	}
 
 	{
@@ -235,9 +257,12 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 		e.GET("/api/insights/bookings", insightsHandler.Bookings, requireAuth)
 	}
 
-	return e, func() {
-		database.Close()
+	{
+		paymentHandler := payment.NewHandler(payment.NewService(repository))
+		e.GET("/api/payment", paymentHandler.History, requireAuth)
 	}
+
+	return e, func() { database.Close() }
 }
 
 func newCalendarClients(cfg config.Config, now func() time.Time) map[string]calendarapi.Client {
@@ -318,7 +343,8 @@ func crossOriginProtection(cfg config.Config, next http.Handler) http.Handler {
 		}
 	}
 
-	p.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	p.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		slog.InfoContext(r.Context(), "cross-origin request denied", slog.String("method", r.Method), slog.String("origin", r.Header.Get("Origin")), slog.String("sec-fetch-site", r.Header.Get("Sec-Fetch-Site")))
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
 		_ = json.NewEncoder(w).Encode(app.NewErrorResponse(&app.Err_Forbidden))
@@ -356,13 +382,13 @@ func gracefully(e *echo.Echo) {
 
 	d := gracefulShutdownDuration
 
-	slog.Info(fmt.Sprintf("shutting down in %s ...", d))
+	slog.Info("server.shutdown", slog.String("grace", d.String()))
 	ctx, cancel := context.WithTimeout(context.Background(), d)
 
 	defer cancel()
 
 	if err := e.Shutdown(ctx); err != nil {
-		slog.Info("HTTP server Shutdown: " + err.Error())
+		slog.Error("HTTP server shutdown failed", app.ErrAttr(err))
 	}
 }
 
@@ -390,7 +416,7 @@ func health(database *sql.DB) echo.HandlerFunc {
 		ctx := c.Request().Context()
 
 		if err := database.PingContext(ctx); err != nil {
-			slog.ErrorContext(ctx, "health: database down: "+err.Error())
+			slog.ErrorContext(ctx, "database is unreachable", app.ErrAttr(err))
 			body := map[string]string{"status": "down"}
 			return c.JSON(http.StatusServiceUnavailable, body)
 		}

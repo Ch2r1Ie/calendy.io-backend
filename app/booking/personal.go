@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -20,6 +22,8 @@ func (s *Service) PublicUser(ctx context.Context, handle string) (PublicProfile,
 
 	rows, err := s.people.EventTypes(ctx, u.ID)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the host's event types for the public profile", app.ErrAttr(err), slog.String("handle", handle))
+
 		return PublicProfile{}, err
 	}
 
@@ -101,6 +105,8 @@ func (s *Service) BookUser(ctx context.Context, handle, slug string, req BookReq
 
 	locationOption, err := json.Marshal(selected)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to encode the selected meeting location", app.ErrAttr(err), slog.String("handle", handle), slog.String("slug", slug))
+
 		return BookResponse{}, err
 	}
 
@@ -112,19 +118,62 @@ func (s *Service) BookUser(ctx context.Context, handle, slug string, req BookReq
 	o := userOffer(u, e, minutes)
 	tpl := repo.TblBooking{
 		Title:          e.Title,
-		EventTypeID:    &e.ID,
+		EventTypeID:    e.ID,
 		Status:         repo.BookingAccepted,
 		LocationOption: locationOption,
 	}
 
-	now := s.now().UTC()
+	if req.Occurrences > 1 {
+		if len(req.Addons) > 0 {
+			return BookResponse{}, &app.Err_InvalidRequest
+		}
 
-	if account != "" {
-		deadline := now.Add(paymentTTL)
-		tpl.Status, tpl.PaymentExpiresAt = repo.BookingAwaitingPay, &deadline
+		if strings.TrimSpace(req.PassCode) != "" {
+			return BookResponse{}, &app.Err_PassInvalid
+		}
+
+		return s.bookUserSeries(ctx, u, e, o, g, tpl, selected, req.Occurrences)
 	}
 
-	b, created, err := s.book(ctx, o, g, tpl)
+	now := s.now().UTC()
+
+	paidWith, err := s.passFor(ctx, u.ID, e, g.email, req.PassCode, now)
+	if err != nil {
+		return BookResponse{}, err
+	}
+
+	total := priceFor(e, minutes)
+
+	if paidWith != 0 {
+		tpl.PassID = paidWith
+		total = 0
+	}
+
+	extras, err := pickAddons(e, req.Addons)
+	if err != nil {
+		return BookResponse{}, err
+	}
+
+	if len(extras) > 0 {
+		encoded, err := json.Marshal(extras)
+		if err != nil {
+			slog.ErrorContext(ctx, "failed to encode the guest's extra answers", app.ErrAttr(err), slog.String("handle", handle), slog.String("slug", slug))
+
+			return BookResponse{}, err
+		}
+
+		tpl.Addons, tpl.AddonsCents = encoded, repo.AddonsTotal(extras)
+	}
+
+	if total+tpl.AddonsCents == 0 {
+		account = ""
+	}
+
+	if account != "" {
+		tpl.Status = repo.BookingAwaitingPay
+	}
+
+	b, _, err := s.book(ctx, o, g, tpl)
 	if err != nil {
 		return BookResponse{}, err
 	}
@@ -132,12 +181,12 @@ func (s *Service) BookUser(ctx context.Context, handle, slug string, req BookReq
 	checkoutURL := ""
 
 	switch {
-	case created && account != "":
-		checkoutURL, err = s.startCheckout(ctx, b, e, u.Name, account, now)
+	case account != "":
+		checkoutURL, err = s.startCheckout(ctx, b, e, u.Name, account, total, extras, now)
 		if err != nil {
 			return BookResponse{}, err
 		}
-	case created:
+	default:
 		shared := int64(0)
 
 		if o.rule != nil {
@@ -147,14 +196,6 @@ func (s *Service) BookUser(ctx context.Context, handle, slug string, req BookReq
 		place := bookedPlace{location: selected.Type, address: selected.Address, url: selected.URL, sharedLink: shared}
 		hostIDs := []int64{u.ID}
 		s.booked(ctx, b, hostIDs, place)
-	default:
-		if b.Status == repo.BookingAwaitingPay {
-			if p, ok, err := s.paymentFor(ctx, b.ID); err == nil && ok && p.Status == paymentPending {
-				checkoutURL = p.CheckoutURL
-			}
-		}
-
-		selected = storedLocation(b, e)
 	}
 
 	locationURL := selected.URL
@@ -162,6 +203,8 @@ func (s *Service) BookUser(ctx context.Context, handle, slug string, req BookReq
 	if b.Status == repo.BookingAwaitingPay {
 		locationURL = ""
 	}
+
+	slog.InfoContext(ctx, "booking.created", slog.Int64("booking_id", b.ID), slog.Int64("event_type_id", e.ID), slog.Int64("host_id", u.ID), slog.String("status", b.Status), slog.Int64("pass_id", b.PassID), slog.Int("addons_cents", b.AddonsCents))
 
 	return BookResponse{UID: b.UID, Start: b.StartAt.UTC(), End: b.EndAt.UTC(), Hosts: []string{u.Name}, LocationURL: locationURL, Status: b.Status, CheckoutURL: checkoutURL}, nil
 }
@@ -172,6 +215,11 @@ func userOffer(u repo.TblUser, e repo.TblEventType, minutes int) offer {
 		dur:       time.Duration(minutes) * time.Minute,
 		rule:      linkSeatRule(e),
 		showSeats: e.SeatsShowAvailability,
+		notice:    time.Duration(e.MinNoticeMinutes) * time.Minute,
+		before:    time.Duration(e.BufferBeforeMinutes) * time.Minute,
+		after:     time.Duration(e.BufferAfterMinutes) * time.Minute,
+		dates:     repo.ParseDateRules(e.DateRules),
+		zone:      linkZone(e.TimeZone),
 	}
 }
 
@@ -212,16 +260,6 @@ func (s *Service) chooseLocation(ctx context.Context, userID int64, e repo.TblEv
 	return repo.MeetingLocation{}, &app.Err_InvalidRequest
 }
 
-func storedLocation(b repo.TblBooking, e repo.TblEventType) repo.MeetingLocation {
-	var stored repo.MeetingLocation
-
-	if json.Unmarshal(b.LocationOption, &stored) == nil && stored.Type != "" {
-		return stored
-	}
-
-	return repo.MeetingLocation{Type: e.Location, URL: e.LocationURL, Address: e.LocationAddress}
-}
-
 func (s *Service) host(ctx context.Context, handle string) (repo.TblUser, error) {
 	if handle == "" || utf8.RuneCountInString(handle) > maxHandleRunes {
 		return repo.TblUser{}, &app.Err_NotFound
@@ -230,6 +268,10 @@ func (s *Service) host(ctx context.Context, handle string) (repo.TblUser, error)
 	u, err := s.people.UserByHandle(ctx, handle)
 	if errors.Is(err, repo.ErrNotFound) {
 		return repo.TblUser{}, &app.Err_NotFound
+	}
+
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the host by handle for booking", app.ErrAttr(err), slog.String("handle", handle))
 	}
 
 	return u, err
@@ -289,18 +331,22 @@ func publicEventType(e repo.TblEventType, options []repo.MeetingLocation) Public
 	}
 
 	return PublicEventType{
-		ID:              strconv.FormatInt(e.ID, 10),
-		Title:           e.Title,
-		Slug:            e.Slug,
-		Description:     e.Description,
-		DurationMinutes: e.DurationMinutes,
-		DurationOptions: repo.ParseDurationOptions(e.DurationOptions),
-		Location:        options[0].Type,
-		LocationAddress: options[0].Address,
-		LocationOptions: types,
-		Price:           publicPrice(e),
-		Seats:           publicSeats(e),
-		Questions:       visibleQuestions(repo.ParseQuestions(e.Questions)),
+		ID:                strconv.FormatInt(e.ID, 10),
+		Title:             e.Title,
+		Slug:              e.Slug,
+		Description:       e.Description,
+		DurationMinutes:   e.DurationMinutes,
+		DurationOptions:   repo.ParseDurationOptions(e.DurationOptions),
+		Location:          options[0].Type,
+		LocationAddress:   options[0].Address,
+		LocationOptions:   types,
+		Price:             publicPrice(e),
+		Confirmation:      e.ConfirmationMessage,
+		ConfirmationTitle: e.ConfirmationTitle,
+		Seats:             publicSeats(e),
+		Recurring:         publicRecurring(e),
+		Addons:            repo.ParseAddons(e.Addons),
+		Questions:         visibleQuestions(repo.ParseQuestions(e.Questions)),
 	}
 }
 
@@ -309,7 +355,7 @@ func publicPrice(e repo.TblEventType) *PublicPrice {
 		return nil
 	}
 
-	return &PublicPrice{AmountCents: e.PriceCents, Currency: e.Currency}
+	return &PublicPrice{AmountCents: e.PriceCents, Currency: e.Currency, DurationPrices: repo.ParseDurationPrices(e.DurationPrices)}
 }
 
 func visibleQuestions(in []repo.Question) []repo.Question {
@@ -343,6 +389,8 @@ func (s *Service) availableLocations(ctx context.Context, userID int64, e repo.T
 
 			ready, err := s.video.VideoReady(ctx, userID, option.Type)
 			if err != nil {
+				slog.ErrorContext(ctx, "failed to check the video provider is ready for the meeting location", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 				return nil, err
 			}
 
@@ -365,4 +413,48 @@ func eventLocationOptions(e repo.TblEventType) []repo.MeetingLocation {
 	}
 
 	return options
+}
+
+func linkZone(name string) *time.Location {
+	zone, err := time.LoadLocation(name)
+	if err != nil {
+		return time.UTC
+	}
+
+	return zone
+}
+
+func publicRecurring(e repo.TblEventType) *PublicRecurring {
+	if e.RecurringMax == 0 {
+		return nil
+	}
+
+	return &PublicRecurring{IntervalWeeks: e.RecurringIntervalWeeks, MaxOccurrences: e.RecurringMax}
+}
+
+func (s *Service) bookUserSeries(ctx context.Context, u repo.TblUser, e repo.TblEventType, o offer, g guest, tpl repo.TblBooking, selected repo.MeetingLocation, count int) (BookResponse, error) {
+	startsAt, err := seriesStarts(linkRecurrence(e), o, g.start, count)
+	if err != nil {
+		return BookResponse{}, err
+	}
+
+	bs, err := s.bookSeries(ctx, o, g, tpl, startsAt)
+	if err != nil {
+		return BookResponse{}, err
+	}
+
+	place := bookedPlace{location: selected.Type, address: selected.Address, url: selected.URL}
+	s.bookedSeries(ctx, bs, []int64{u.ID}, place)
+
+	first := bs[0]
+
+	return BookResponse{
+		UID:         first.UID,
+		Start:       first.StartAt.UTC(),
+		End:         first.EndAt.UTC(),
+		Hosts:       []string{u.Name},
+		LocationURL: selected.URL,
+		Status:      first.Status,
+		Sessions:    sessions(bs),
+	}, nil
 }

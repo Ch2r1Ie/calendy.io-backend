@@ -14,18 +14,20 @@ type person struct {
 }
 
 type notice struct {
-	uid       string
-	title     string
-	start     time.Time
-	end       time.Time
-	notes     string
-	answers   []repo.Answer
-	guests    []string
-	reason    string
-	where     string
-	guest     person
-	hosts     []person
-	manageURL string
+	uid             string
+	title           string
+	start           time.Time
+	end             time.Time
+	notes           string
+	answers         []repo.Answer
+	guests          []string
+	reason          string
+	where           string
+	guest           person
+	hosts           []person
+	manageURL       string
+	hostBookingsURL string
+	series          []notice
 }
 
 type icsEvent struct {

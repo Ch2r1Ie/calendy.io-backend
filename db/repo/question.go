@@ -15,6 +15,10 @@ const (
 	QuestionGuests = "guests"
 	QuestionShort  = "short"
 	QuestionLong   = "long"
+	QuestionNumber = "number"
+	QuestionURL    = "url"
+	QuestionDate   = "date"
+	QuestionCheck  = "checkbox"
 
 	MaxQuestions     = 20
 	MaxQuestionLabel = 100
@@ -46,6 +50,15 @@ func DefaultQuestions() []Question {
 	}
 }
 
+func CustomQuestion(t string) bool {
+	switch t {
+	case QuestionShort, QuestionLong, QuestionNumber, QuestionURL, QuestionDate, QuestionCheck:
+		return true
+	}
+
+	return false
+}
+
 func builtIn(t string) bool {
 	return t == QuestionName || t == QuestionEmail || t == QuestionPhone || t == QuestionNotes || t == QuestionGuests
 }
@@ -72,7 +85,7 @@ func NormalizeQuestions(in []Question) (out []Question, ok bool) {
 			if q.ID != q.Type {
 				return nil, false
 			}
-		case q.Type == QuestionShort || q.Type == QuestionLong:
+		case CustomQuestion(q.Type):
 			if !questionID.MatchString(q.ID) || builtIn(q.ID) {
 				return nil, false
 			}

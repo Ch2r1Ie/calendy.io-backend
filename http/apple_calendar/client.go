@@ -19,10 +19,12 @@ import (
 	"backend/http/calendarapi"
 	"backend/http/httpx"
 	"backend/ics"
+
+	"github.com/go-resty/resty/v2"
 )
 
 type client struct {
-	http *http.Client
+	http *resty.Client
 	now  func() time.Time
 }
 
@@ -82,8 +84,7 @@ func (c *client) request(ctx context.Context, method, endpoint, token, depth, co
 	}
 
 	final := u
-	hc := *c.http
-	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+	hc := c.http.Clone().SetRedirectPolicy(resty.RedirectPolicyFunc(func(req *http.Request, via []*http.Request) error {
 		if len(via) >= maxRedirects || !safeURL(req.URL) {
 			return http.ErrUseLastResponse
 		}
@@ -91,7 +92,7 @@ func (c *client) request(ctx context.Context, method, endpoint, token, depth, co
 		req.Header.Set("Authorization", via[0].Header.Get("Authorization"))
 		final = req.URL
 		return nil
-	}
+	}))
 
 	header := map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(creds.Username+":"+creds.Password))}
 
@@ -101,7 +102,7 @@ func (c *client) request(ctx context.Context, method, endpoint, token, depth, co
 
 	r := httpx.Request{Method: method, URL: endpoint, Header: header, Body: bytes.NewReader(body), ContentType: contentType}
 	var data []byte
-	err = httpx.Do(ctx, &hc, r, &data)
+	err = httpx.Do(ctx, hc, r, &data)
 
 	switch status := httpx.Status(err); {
 	case err == nil:

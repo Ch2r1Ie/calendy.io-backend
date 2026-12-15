@@ -3,6 +3,7 @@ package booking
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"time"
 
 	"backend/app"
@@ -79,11 +80,11 @@ func starts(spans []app.Span, dur time.Duration, from, to time.Time) []time.Time
 	return out
 }
 
-func hostSlots(h slotHost, dur time.Duration, from, to time.Time) []time.Time {
+func hostSlots(h slotHost, dur, before, after time.Duration, from, to time.Time) []time.Time {
 	var out []time.Time
 
 	for _, t := range starts(h.open, dur, from, to) {
-		if !app.Overlaps(h.busy, t, t.Add(dur)) {
+		if !app.Overlaps(h.busy, t.Add(-before), t.Add(dur+after)) {
 			out = append(out, t)
 		}
 	}
@@ -111,8 +112,8 @@ func parseSpan(fromRaw, toRaw string) (time.Time, time.Time, error) {
 	return from.UTC(), to.UTC(), nil
 }
 
-func window(now, from, to time.Time) (time.Time, time.Time, bool) {
-	lo := laterOf(from, now.Add(minNotice))
+func window(now, from, to time.Time, notice time.Duration) (time.Time, time.Time, bool) {
+	lo := laterOf(from, now.Add(notice))
 	hi := earlierOf(to, now.Add(bookingWindow))
 	return lo, hi, hi.After(lo)
 }
@@ -135,7 +136,7 @@ func earlierOf(a, b time.Time) time.Time {
 
 func (s *Service) slots(ctx context.Context, from, to time.Time, o offer) (SlotsResponse, error) {
 	out := SlotsResponse{Slots: []time.Time{}}
-	lo, hi, ok := window(s.now().UTC(), from, to)
+	lo, hi, ok := window(s.now().UTC(), from, to, o.notice)
 	if !ok {
 		return out, nil
 	}
@@ -153,7 +154,11 @@ func (s *Service) slots(ctx context.Context, from, to time.Time, o offer) (Slots
 		out.SeatsLeft = map[string]int{}
 	}
 
-	for _, t := range hostSlots(host, o.dur, lo, hi) {
+	for _, t := range hostSlots(host, o.dur, o.before, o.after, lo, hi) {
+		if !o.allows(t, o.dur) {
+			continue
+		}
+
 		out.Slots = append(out.Slots, t.UTC())
 		if out.SeatsLeft != nil {
 			out.SeatsLeft[t.UTC().Format(time.RFC3339)] = o.rule.seats - taken[t.UnixNano()]
@@ -167,6 +172,8 @@ func (s *Service) slotHost(ctx context.Context, userID int64, from, to time.Time
 	ids := []int64{userID}
 	schedules, err := s.schedules.DefaultSchedules(ctx, ids)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the host's default schedule for slots", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return slotHost{}, false, nil, err
 	}
 
@@ -181,6 +188,8 @@ func (s *Service) slotHost(ctx context.Context, userID int64, from, to time.Time
 		s.expireUnpaid(ctx)
 		held, err := s.bookings.HostBusy(ctx, ids, from.Add(-24*time.Hour), to.Add(24*time.Hour))
 		if err != nil {
+			slog.ErrorContext(ctx, "failed to load the host's existing bookings for slots", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 			return slotHost{}, false, nil, err
 		}
 

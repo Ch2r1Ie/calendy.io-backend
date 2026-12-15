@@ -40,7 +40,7 @@ func mapError(err error) error {
 		return &app.Err_NotFound
 	}
 
-	slog.Warn("integration: " + err.Error())
+	slog.ErrorContext(context.Background(), "integration failed", app.ErrAttr(err))
 	return &app.Err_Technical
 }
 
@@ -59,7 +59,12 @@ func (s *Service) List(ctx context.Context, userID int64) (ConnectionsResponse, 
 	}
 
 	for _, row := range rows {
-		out.Connections = append(out.Connections, Connection{Provider: row.Provider, Account: row.AccountName, Status: row.Status})
+		account := row.AccountName
+		if row.Provider == "stripe" {
+			account = ""
+		}
+
+		out.Connections = append(out.Connections, Connection{Provider: row.Provider, Account: account, Status: row.Status})
 	}
 
 	return out, nil

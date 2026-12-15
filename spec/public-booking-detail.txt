@@ -73,3 +73,7 @@ ACCESS: THE UID IS THE SECRET
   The uid must not be logged; outside ENV=LOCAL the request logger is off and
   AutoLoggingMiddleware logs only the message and code of non-200 responses,
   never the uid.
+
+
+Recurring bookings (added): data.series is null, or {index, total} (1-based) when the booking is one session of a
+recurring booking; each session has its own uid and manage page.

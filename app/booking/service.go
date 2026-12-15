@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -17,12 +18,18 @@ import (
 type Store interface {
 	repo.BookingRepository
 	repo.PaymentRepository
+	repo.PassLookup
 }
 
 type Payments struct {
 	Accounts    paymentAccounts
 	Gateway     stripe.Client
 	FrontendURL string
+	Passes      passEvents
+}
+
+type passEvents interface {
+	Webhook(ctx context.Context, ev stripe.Event) error
 }
 
 type Service struct {
@@ -43,6 +50,8 @@ type notifier interface {
 	BookingConfirmed(ctx context.Context, uid, meetingURL string)
 	BookingCanceledByHost(ctx context.Context, uid string)
 	BookingCanceledByGuest(ctx context.Context, uid string)
+	SeriesConfirmed(ctx context.Context, uids []string)
+	SeriesCanceled(ctx context.Context, uids []string, byHost bool)
 }
 
 func NewService(schedules repo.ScheduleRepository, bookings Store, people repo.PublicProfileRepository,
@@ -75,6 +84,8 @@ func (s *Service) List(ctx context.Context, userID int64, req ListRequest) (List
 
 	rows, err := s.bookings.HostBookings(ctx, userID, q)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the host's bookings", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return ListResponse{}, err
 	}
 
@@ -104,6 +115,8 @@ func (s *Service) Range(ctx context.Context, userID int64, req RangeRequest) (Li
 
 	rows, err := s.bookings.HostBookings(ctx, userID, query)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the host's bookings for the date range", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return ListResponse{}, err
 	}
 
@@ -111,7 +124,46 @@ func (s *Service) Range(ctx context.Context, userID int64, req RangeRequest) (Li
 }
 
 func (s *Service) Cancel(ctx context.Context, userID, id int64, req ReasonRequest) (Booking, error) {
+	if req.All {
+		return s.cancelHostSeries(ctx, userID, id, req.Reason)
+	}
+
 	return s.changeStatus(ctx, userID, id, req.Reason, "", repo.BookingCanceled)
+}
+
+func (s *Service) cancelHostSeries(ctx context.Context, userID, id int64, reason string) (Booking, error) {
+	reason = strings.TrimSpace(reason)
+	if utf8.RuneCountInString(reason) > maxReasonRunes {
+		return Booking{}, &app.Err_InvalidRequest
+	}
+
+	current, err := s.bookings.HostBooking(ctx, userID, id)
+	if errors.Is(err, repo.ErrNotFound) {
+		return Booking{}, &app.Err_NotFound
+	}
+
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the booking to cancel its series", app.ErrAttr(err), slog.Int64("user_id", userID), slog.Int64("id", id))
+
+		return Booking{}, err
+	}
+
+	if current.Booking.SeriesUID == "" {
+		return s.changeStatus(ctx, userID, id, reason, "", repo.BookingCanceled)
+	}
+
+	if err := s.cancelSeries(ctx, current.Booking, reason, true); err != nil {
+		return Booking{}, err
+	}
+
+	updated, err := s.bookings.HostBooking(ctx, userID, id)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to reload the booking after canceling its series", app.ErrAttr(err), slog.Int64("user_id", userID), slog.Int64("id", id))
+
+		return Booking{}, err
+	}
+
+	return s.one(ctx, userID, updated)
 }
 
 func (s *Service) Confirm(ctx context.Context, userID, id int64) (Booking, error) {
@@ -134,6 +186,8 @@ func (s *Service) changeStatus(ctx context.Context, userID, id int64, reason, ne
 	}
 
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the booking to change its status", app.ErrAttr(err), slog.Int64("user_id", userID), slog.Int64("id", id))
+
 		return Booking{}, err
 	}
 
@@ -149,6 +203,8 @@ func (s *Service) changeStatus(ctx context.Context, userID, id int64, reason, ne
 	}
 
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to change the booking status", app.ErrAttr(err), slog.Int64("user_id", userID), slog.Int64("id", id))
+
 		return Booking{}, err
 	}
 
@@ -161,8 +217,12 @@ func (s *Service) changeStatus(ctx context.Context, userID, id int64, reason, ne
 		s.releaseBooking(ctx, b)
 	}
 
+	slog.InfoContext(ctx, "booking.status_changed", slog.Int64("booking_id", id), slog.Int64("host_id", userID), slog.String("from", b.Status), slog.String("to", to))
+
 	updated, err := s.bookings.HostBooking(ctx, userID, id)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to reload the booking after the status change", app.ErrAttr(err), slog.Int64("user_id", userID), slog.Int64("id", id))
+
 		return Booking{}, err
 	}
 
@@ -178,6 +238,8 @@ func (s *Service) toList(ctx context.Context, userID int64, rows []repo.BookingV
 
 	names, err := s.bookings.BookingHosts(ctx, ids)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the hosts of the bookings", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return ListResponse{}, err
 	}
 
@@ -189,6 +251,8 @@ func (s *Service) toList(ctx context.Context, userID int64, rows []repo.BookingV
 
 	payments, err := s.bookings.PaymentsByBookings(ctx, ids)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the payments of the bookings", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return ListResponse{}, err
 	}
 
@@ -243,15 +307,26 @@ func toBooking(v repo.BookingView, hosts []BookingHost) Booking {
 		out.Hosts = []BookingHost{}
 	}
 
-	if b.EventTypeID != nil && v.LinkSlug != "" {
-		out.Link = &BookingLink{ID: strconv.FormatInt(*b.EventTypeID, 10), Slug: v.LinkSlug}
+	if v.LinkSlug != "" {
+		out.Link = &BookingLink{ID: strconv.FormatInt(b.EventTypeID, 10), Slug: v.LinkSlug}
 	}
 
 	if v.Location != "" {
 		out.Location = &GuestLocation{Kind: v.Location, Address: v.LocationAddress, URL: v.JoinURL()}
 	}
 
+	out.Series = seriesInfo(b)
+	out.Addons = repo.ParseAddons(b.Addons)
+
 	return out
+}
+
+func seriesInfo(b repo.TblBooking) *SeriesInfo {
+	if b.SeriesUID == "" {
+		return nil
+	}
+
+	return &SeriesInfo{Index: b.SeriesIndex, Total: b.SeriesTotal}
 }
 
 func parseCursor(c string) (time.Time, int64, bool) {

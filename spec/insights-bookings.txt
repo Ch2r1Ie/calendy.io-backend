@@ -23,7 +23,7 @@ FLOW
        +-- any check fails -> 1001
        |
        v
-  bookings in scope = bookings the caller hosts (booking_hosts)
+  bookings in scope = bookings the caller hosts (links the caller owns)
   counted by start time in [from, to)
        |
        v
@@ -46,7 +46,8 @@ FLOW
 
   bookings        every booking in the range, cancelled ones included
   completed       accepted and already ended
-  upcoming        not cancelled and not ended yet
+  upcoming        not cancelled and not ended yet, whatever the range (future
+                  bookings start after the range ends); previous.upcoming is the same number
   canceled        cancelled
   averageMinutes  average length of the bookings that weren't cancelled, rounded
                   (0 when there are none)

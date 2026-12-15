@@ -31,7 +31,7 @@ FLOW
        +-- already canceled, or already ended -> 1011
        |
        v
-  UPDATE bookings SET status canceled, cancel_reason, canceled_at
+  UPDATE bookings SET status canceled, cancel_reason
   WHERE the status is still the one read above
        +-- changed in between -> 1011
        |
@@ -61,3 +61,9 @@ FLOW
     The other hosts are not emailed.
 
   Booking responses include location: {kind, address, url} or null. Link identifies the personal event type. Meeting URLs are returned only to authenticated booking hosts.
+
+
+Recurring bookings (added): Body field all (boolean, optional). With all true on a booking that belongs to a series,
+  every session of the series that has not ended and is not canceled is canceled together (the host is checked
+  through :id as usual) and the guest gets one email for all of them. Nothing left to cancel -> 1011.
+  all on a single booking behaves as without it.

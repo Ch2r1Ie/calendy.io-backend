@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 )
 
 type beginner interface {
@@ -26,12 +27,17 @@ func (r *Repo) Transaction(ctx context.Context, fn func(*Repo) error) (err error
 
 	defer func() {
 		if p := recover(); p != nil {
-			_ = tx.Rollback()
+			if rerr := tx.Rollback(); rerr != nil {
+				slog.Error("transaction rollback after panic failed: " + rerr.Error())
+			}
+
 			panic(p)
 		}
 
 		if err != nil {
-			_ = tx.Rollback()
+			if rerr := tx.Rollback(); rerr != nil {
+				slog.Error("transaction rollback failed: " + rerr.Error())
+			}
 		}
 	}()
 

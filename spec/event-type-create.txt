@@ -5,7 +5,7 @@ Sources: app/event_type/handler.go (Create), service.go (Create, buildEventType,
          model.go, db/repo/event_type.go (AddEventType), db/repo/question.go
          (NormalizeQuestions), sql/schema/04_event_type.sql, main.go
 
-Route: Bearer token (requireAuth) + body limit 8K, per-path rate limiter, cross-origin check (main.go).
+Route: Bearer token (requireAuth) + body limit 64K, per-path rate limiter, cross-origin check (main.go).
 
 Before the handler runs (in this order):
   untrusted cross-origin POST             -> HTTP 403 1006
@@ -94,3 +94,36 @@ FLOW
     built-in questions not sent are added with their defaults (name, email,
     notes shown; phone and guests hidden); notes is always last.
     Omitted or empty = the default set.
+
+Booking notice, per-length prices and checkout page (added):
+  minNoticeMinutes   optional, 0..43200, default 0 (none). Guests cannot book a start sooner than now + this  -> else 1001
+  payment.durationPrices {"15":1000,"30":2000}  with two or more lengths the map must hold exactly
+                     the offered lengths, each within the currency minimum..max; priceCents is the
+                     default length's price. A paid link may now offer several lengths (seats still may not).
+  payment.checkout {methods, title, message, imageUrl}  methods 1-3 of card/promptpay/link (promptpay only
+                     for thb; omitted = card), title <=100, message <=500 runes, imageUrl empty or an https
+                     URL for this user under /<userId>/checkout/ (from POST /api/event-type/checkout-image).
+
+Buffer time (added): bufferBeforeMinutes / bufferAfterMinutes, each optional, integer 0..120, default 0 (none) -> else 1001.
+  Free time kept clear before and after each booking of this link (see public-user-slots.txt).
+
+Recurring booking (added): recurring {intervalWeeks 1..4, maxOccurrences 2..26}, optional (omitted or null = a one-off link).
+  A guest may book up to maxOccurrences weekly sessions in one go, intervalWeeks apart (see public-user-book.txt).
+  A link that has payment or seats cannot be recurring -> 1001. Any value out of range -> 1001.
+
+Body (full): {title, slug, description?, durationMinutes, durationOptions?, kind, timeZone, location, locationUrl?, locationAddress?,
+  locationOptions?, payment?, seats?, questions?, minNoticeMinutes?, bufferBeforeMinutes?, bufferAfterMinutes?, recurring?, dates?, confirmationMessage?, confirmationTitle?}
+Custom question types: short | long | number | url | date | checkbox. On booking, number/url/date answers are validated by
+  type and a required checkbox must be exactly "Yes".
+dates (optional) {from?, to?, only?, timeFrom?, timeTo?}: from/to YYYY-MM-DD with to >= from; only is at most 366 distinct
+  YYYY-MM-DD dates (stored sorted); timeFrom/timeTo are HH:MM (normalised to two digits), both or neither, timeTo after
+  timeFrom. All are read in the link's timeZone. Omitted = no limits. Any failure -> 1001.
+confirmationMessage (<=500 runes) and confirmationTitle (<=100 runes): trimmed, "" when omitted, else 1001.
+payment.checkout defaults to {methods:["card"],title:"",message:"",imageUrl:""}; a duplicate or unknown method -> 1001.
+  imageUrl must start with the storage public URL for <userId>/checkout/ (as returned by POST /api/event-type/checkout-image).
+
+Add-ons (added): addons, optional array of {id, name, priceCents}; at most 10. Only on a paid link (payment.priceCents > 0).
+  id   unique, matches ^[a-z0-9-]{1,40}$          name  1..60 characters after trimming
+  priceCents  at least the Stripe minimum of the link's currency, at most 99999999
+  any check fails, or add-ons on a free link                                                              -> 1001
+  Omitted or [] = none. Update (event-type-update.txt) replaces the list; the duplicate copies it.

@@ -54,7 +54,7 @@ func NewService(r repo.CalendarRepository, clients map[string]calendarapi.Client
 }
 
 func technical(ctx context.Context, what string, err error) error {
-	slog.WarnContext(ctx, "calendar: "+what+" failed: "+err.Error())
+	slog.ErrorContext(ctx, "calendar."+what+" failed", app.ErrAttr(err))
 	return &app.Err_Technical
 }
 
@@ -221,7 +221,7 @@ func (s *Service) Disconnect(ctx context.Context, userID int64, id string) error
 
 	shared, err := s.repo.CalendarAccountInUse(ctx, id, conn.AccountSubject)
 	if err != nil {
-		slog.WarnContext(ctx, "calendar: shared account check failed: "+err.Error())
+		slog.ErrorContext(ctx, "failed to check whether the calendar account is used by another connection", app.ErrAttr(err))
 		shared = true
 	}
 
@@ -229,7 +229,7 @@ func (s *Service) Disconnect(ctx context.Context, userID int64, id string) error
 		if refresh, err := app.Decrypt(s.tokenKey, conn.RefreshTokenEnc); err == nil {
 			rctx, cancel := context.WithTimeout(ctx, revokeTimeout)
 			if err := p.client.Revoke(rctx, string(refresh)); err != nil {
-				slog.WarnContext(ctx, "calendar: revoke at "+id+" failed: "+err.Error())
+				slog.ErrorContext(ctx, "failed to revoke the calendar access at the provider", app.ErrAttr(err), slog.String("provider", id))
 			}
 
 			cancel()
@@ -251,7 +251,7 @@ func (s *Service) providerError(ctx context.Context, conn repo.TblCalendarConnec
 		return &app.Err_Technical
 	}
 
-	slog.WarnContext(ctx, "calendar: "+what+" failed: "+err.Error())
+	slog.ErrorContext(ctx, "calendar."+what+" failed", app.ErrAttr(err))
 	return &app.Err_Technical
 }
 
@@ -263,7 +263,7 @@ func (s *Service) markReconnect(ctx context.Context, conn repo.TblCalendarConnec
 	}
 
 	if err := s.repo.SetCalendarStatus(ctx, conn.UserID, conn.ID, repo.CalendarStatusReconnect, s.now().UTC()); err != nil && !errors.Is(err, repo.ErrNotFound) {
-		slog.WarnContext(ctx, "calendar: mark reconnect failed: "+err.Error())
+		slog.ErrorContext(ctx, "failed to mark the calendar connection as needing reconnect", app.ErrAttr(err), slog.Int64("user_id", conn.UserID), slog.Int64("connection_id", conn.ID), slog.String("provider", conn.Provider))
 	}
 }
 

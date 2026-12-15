@@ -13,11 +13,13 @@ import (
 
 	"backend/http/calendarapi"
 	"backend/http/httpx"
+
+	"github.com/go-resty/resty/v2"
 )
 
 type client struct {
 	oauth *oauth2.Config
-	http  *http.Client
+	http  *resty.Client
 }
 
 func New(id, secret, redirect string) calendarapi.Client {

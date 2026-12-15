@@ -3,12 +3,12 @@ POST /api/event-type/:id/update   (edit a link)
 Sources: app/event_type/handler.go (Update), service.go (Update, buildEventType),
          db/repo/event_type.go (UpdateEventType), main.go
 
-Route: Bearer token (requireAuth) + body limit 8K, per-path rate limiter, cross-origin check (main.go).
+Route: Bearer token (requireAuth) + body limit 64K, per-path rate limiter, cross-origin check (main.go).
 
 Before the handler runs (in this order):
   untrusted cross-origin POST             -> HTTP 403 1006
   rate limited                            -> HTTP 429 1007
-  body over 8K (Content-Length)           -> HTTP 413 (plain echo error body;
+  body over 64K (Content-Length)           -> HTTP 413 (plain echo error body;
                                              a longer body fails the bind -> 400 1001)
   no / invalid / expired token            -> HTTP 401 1005
   token waiting for 2FA (MFA pending)     -> HTTP 401 1016
@@ -47,3 +47,7 @@ FLOW
   hidden and created_at are not changed (use event-type-hidden.txt). Changing
   the slug changes the public URL; the old URL stops working. Existing bookings
   keep their own title, time and location and are not changed.
+
+Body: the same as POST /api/event-type (event-type-create.txt), including minNoticeMinutes, bufferBeforeMinutes, bufferAfterMinutes, recurring, dates, confirmationMessage,
+confirmationTitle and payment.durationPrices/checkout. The body replaces the whole link: an omitted minNoticeMinutes becomes 0,
+omitted dates clear the date rules, omitted confirmationMessage/confirmationTitle become "".

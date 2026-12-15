@@ -1,0 +1,36 @@
+GET /api/payment?status=&cursor=   (the host's payment history)
+==================
+Sources: app/payment/handler.go, service.go, model.go
+         db/repo/payment_history.go, sql/schema/11_payment.sql, main.go
+
+Route: Bearer token (requireAuth); per-path rate limiter (main.go).
+
+Before the handler runs:
+  rate limited                            -> HTTP 429 1007
+  no / invalid / expired token            -> HTTP 401 1005
+  token waiting for 2FA (MFA pending)     -> HTTP 401 1016
+
+Responses: success is HTTP 200 {code: "0000", message: "Success", data: ...}.
+Errors from the service are HTTP 500 with their code: 1001 invalid request, 9999 anything else.
+
+
+FLOW
+
+  Query: status? ("all" | "paid" | "pending" | "refunded" | "expired"; omitted = all), cursor?
+       +-- any other status, or a cursor that is not "<unix nanos>.<id>"  -> 1001
+       |
+       v
+  Payments of the user's own links (payments -> bookings -> event_types.user_id), newest first by created_at, id.
+  A page is 50; nextCursor is "" on the last page, else "<created_at unix nanos>.<payment id>".
+       |
+       v
+  data: {totals, payments, nextCursor}
+    totals   one entry per currency over ALL the host's payments (the status filter does not change it):
+             {currency, receivedCents (status paid), refundedCents (refunded), outstandingCents (pending),
+              paidCount, refundedCount, pendingCount}
+    payments [{id, bookingId, title, linkSlug, guest {name, email}, start, bookingStatus, status, currency,
+               amountCents (what the guest was charged),                createdAt, updatedAt}]
+
+  Status meaning: pending = checkout open, not paid yet; paid = money received; refunded = returned in full
+  (host cancel, or a guest cancel the link's refund policy allows); expired = checkout not completed.
+  A booking made free by a 100% code has no payment row, so it does not appear here.

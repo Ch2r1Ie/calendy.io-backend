@@ -22,17 +22,31 @@ const (
 	maxPriceCents = 99999999
 	minSeats      = 2
 	maxSeats      = 1000
+
+	defaultMinNoticeMinutes = 0
+	maxMinNoticeMinutes     = 43200
+	maxBufferMinutes        = 120
+	maxRecurringInterval    = 4
+	minRecurringSessions    = 2
+	maxRecurringSessions    = 26
+	maxAddons               = 10
+	maxAddonNameRunes       = 60
+	maxConfirmationRunes    = 500
+	maxOnlyDates            = 366
+	dateLayout              = "2006-01-02"
+	maxCheckoutTitleRunes   = 100
+	maxCheckoutMessageRunes = 500
+	maxCheckoutImageRunes   = 2048
+	methodCard              = "card"
+	methodPromptPay         = "promptpay"
+	methodLink              = "link"
+	currencyTHB             = "thb"
 )
 
-var minPriceCents = map[string]int{
-	"usd": 50,
-	"eur": 50,
-	"gbp": 30,
-	"thb": 1000,
-	"sgd": 50,
-	"aud": 50,
-	"cad": 50,
-	"jpy": 50,
+var checkoutMethods = map[string]bool{
+	methodCard:      true,
+	methodPromptPay: true,
+	methodLink:      true,
 }
 
 var kinds = map[string]bool{

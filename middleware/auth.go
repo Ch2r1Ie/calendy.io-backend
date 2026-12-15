@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -52,6 +53,8 @@ func (a *Auth) RequireRecentMFA(window time.Duration) echo.MiddlewareFunc {
 
 			has, err := a.hasFactor(c.Request().Context(), claims.Subject)
 			if err != nil {
+				slog.ErrorContext(c.Request().Context(), "failed to check whether the user has an MFA factor enrolled", app.ErrAttr(err))
+
 				return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
 			}
 
@@ -89,6 +92,7 @@ func (a *Auth) middleware(allowPending bool) echo.MiddlewareFunc {
 				}
 
 				if err != nil {
+					slog.ErrorContext(ctx, "failed to check whether the user has an MFA factor enrolled", app.ErrAttr(err))
 					return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
 				}
 
@@ -105,6 +109,8 @@ func (a *Auth) middleware(allowPending bool) echo.MiddlewareFunc {
 			}
 
 			if err != nil {
+				slog.ErrorContext(ctx, "failed to resolve the signed-in user from the token", app.ErrAttr(err))
+
 				return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
 			}
 
@@ -148,7 +154,7 @@ func (a *Auth) hasFactor(ctx context.Context, subject string) (bool, error) {
 	entry, ok := a.factors[subject]
 	a.mu.Unlock()
 
-	if ok && entry.has && now.Sub(entry.at) < factorCacheTTL {
+	if ok && now.Sub(entry.at) < factorCacheTTL {
 		return entry.has, nil
 	}
 

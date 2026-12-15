@@ -3,6 +3,7 @@ package calendar
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -47,10 +48,14 @@ func (s *Service) accessToken(ctx context.Context, p provider, conn repo.TblCale
 	if tok.RefreshToken != "" && tok.RefreshToken != string(refresh) {
 		enc, err := app.Encrypt(s.tokenKey, []byte(tok.RefreshToken))
 		if err != nil {
+			slog.ErrorContext(ctx, "failed to encrypt the rotated calendar refresh token", app.ErrAttr(err))
+
 			return "", err
 		}
 
 		if err := s.repo.UpdateCalendarToken(ctx, conn.UserID, conn.ID, enc, now.UTC()); err != nil {
+			slog.ErrorContext(ctx, "failed to store the rotated calendar refresh token", app.ErrAttr(err))
+
 			return "", err
 		}
 	}

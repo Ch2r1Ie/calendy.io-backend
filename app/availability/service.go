@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,6 +28,8 @@ func NewService(r repo.ScheduleRepository, now func() time.Time) *Service {
 func (s *Service) List(ctx context.Context, userID int64) (SchedulesResponse, error) {
 	rows, err := s.repo.Schedules(ctx, userID)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the user's schedules", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return SchedulesResponse{}, err
 	}
 
@@ -75,6 +78,8 @@ func (s *Service) Create(ctx context.Context, userID int64, req CreateRequest) (
 	}
 
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to create the schedule", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return Schedule{}, err
 	}
 
@@ -100,6 +105,15 @@ func (s *Service) Update(ctx context.Context, userID, id int64, req UpdateReques
 	}
 
 	if err != nil {
+
+		slog.ErrorContext(
+			ctx,
+			"failed to load the schedule to update",
+			app.ErrAttr(err),
+			slog.Int64("user_id", userID),
+			slog.Int64("id", id),
+		)
+
 		return Schedule{}, err
 	}
 
@@ -129,11 +143,29 @@ func (s *Service) Update(ctx context.Context, userID, id int64, req UpdateReques
 	}
 
 	if err != nil {
+		slog.ErrorContext(
+			ctx,
+			"failed to save the schedule changes",
+			app.ErrAttr(err),
+			slog.Int64("user_id",
+				userID),
+			slog.Int64("id", id),
+		)
+
 		return Schedule{}, err
 	}
 
 	if req.IsDefault && !row.IsDefault {
 		if err := s.repo.SetDefaultSchedule(ctx, userID, id, now); err != nil {
+
+			slog.ErrorContext(
+				ctx,
+				"failed to make the schedule the default",
+				app.ErrAttr(err),
+				slog.Int64("user_id", userID),
+				slog.Int64("id", id),
+			)
+
 			return Schedule{}, err
 		}
 
@@ -150,6 +182,15 @@ func (s *Service) SetDefault(ctx context.Context, userID, id int64) (SchedulesRe
 	}
 
 	if err != nil {
+
+		slog.ErrorContext(
+			ctx,
+			"failed to make the schedule the default",
+			app.ErrAttr(err),
+			slog.Int64("user_id", userID),
+			slog.Int64("id", id),
+		)
+
 		return SchedulesResponse{}, err
 	}
 
@@ -163,6 +204,15 @@ func (s *Service) Duplicate(ctx context.Context, userID, id int64) (Schedule, er
 	}
 
 	if err != nil {
+
+		slog.ErrorContext(
+			ctx,
+			"failed to load the schedule to duplicate",
+			app.ErrAttr(err),
+			slog.Int64("user_id", userID),
+			slog.Int64("id", id),
+		)
+
 		return Schedule{}, err
 	}
 
@@ -183,6 +233,15 @@ func (s *Service) Duplicate(ctx context.Context, userID, id int64) (Schedule, er
 	}
 
 	if err != nil {
+
+		slog.ErrorContext(
+			ctx,
+			"failed to save the duplicated schedule",
+			app.ErrAttr(err),
+			slog.Int64("user_id", userID),
+			slog.Int64("id", id),
+		)
+
 		return Schedule{}, err
 	}
 
@@ -196,6 +255,14 @@ func (s *Service) Delete(ctx context.Context, userID, id int64) error {
 	}
 
 	if err != nil {
+		slog.ErrorContext(
+			ctx,
+			"failed to load the schedule to delete",
+			app.ErrAttr(err),
+			slog.Int64("user_id", userID),
+			slog.Int64("id", id),
+		)
+
 		return err
 	}
 
@@ -206,6 +273,18 @@ func (s *Service) Delete(ctx context.Context, userID, id int64) error {
 	err = s.repo.DeleteSchedule(ctx, userID, id)
 	if errors.Is(err, repo.ErrNotFound) {
 		return &app.Err_Conflict
+	}
+
+	if err != nil {
+
+		slog.ErrorContext(
+			ctx,
+			"failed to delete the schedule",
+			app.ErrAttr(err),
+			slog.Int64("user_id", userID),
+			slog.Int64("id", id),
+		)
+
 	}
 
 	return err

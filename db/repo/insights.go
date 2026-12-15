@@ -7,6 +7,7 @@ import (
 
 type InsightsRepository interface {
 	InsightsTotals(ctx context.Context, s InsightsScope, from, to, now time.Time) (InsightsTotals, error)
+	InsightsUpcoming(ctx context.Context, s InsightsScope, now time.Time) (int, error)
 	InsightsTrend(ctx context.Context, s InsightsScope, from, to, now time.Time, unit, zone string) ([]InsightsBucket, error)
 	InsightsLinks(ctx context.Context, s InsightsScope, from, to time.Time, limit int) ([]InsightsLink, error)
 	InsightsGuests(ctx context.Context, s InsightsScope, from, to time.Time, limit int) ([]InsightsGuest, error)
@@ -15,7 +16,7 @@ type InsightsRepository interface {
 var _ InsightsRepository = (*Repo)(nil)
 
 func insightsScope(s InsightsScope) (string, int64) {
-	return "EXISTS (SELECT 1 FROM booking_hosts h WHERE h.booking_id = b.id AND h.user_id = $1)", s.UserID
+	return "EXISTS (SELECT 1 FROM event_types h WHERE h.id = b.event_type_id AND h.user_id = $1)", s.UserID
 }
 
 func (r *Repo) InsightsTotals(ctx context.Context, s InsightsScope, from, to, now time.Time) (InsightsTotals, error) {
@@ -24,14 +25,24 @@ func (r *Repo) InsightsTotals(ctx context.Context, s InsightsScope, from, to, no
 	err := r.q.QueryRowContext(ctx,
 		"SELECT count(*),"+
 			" count(*) FILTER (WHERE b.status = 'accepted' AND b.end_at <= $4),"+
-			" count(*) FILTER (WHERE b.status <> 'canceled' AND b.end_at > $4),"+
 			" count(*) FILTER (WHERE b.status = 'canceled'),"+
 			" COALESCE(avg(EXTRACT(EPOCH FROM b.end_at - b.start_at) / 60) FILTER (WHERE b.status <> 'canceled'), 0)"+
 			" FROM bookings b WHERE "+where+" AND b.start_at >= $2 AND b.start_at < $3",
 		id, from, to, now,
-	).Scan(&t.Bookings, &t.Completed, &t.Upcoming, &t.Canceled, &t.AverageMinutes)
+	).Scan(&t.Bookings, &t.Completed, &t.Canceled, &t.AverageMinutes)
 
 	return t, err
+}
+
+func (r *Repo) InsightsUpcoming(ctx context.Context, s InsightsScope, now time.Time) (int, error) {
+	where, id := insightsScope(s)
+	var n int
+	err := r.q.QueryRowContext(ctx,
+		"SELECT count(*) FROM bookings b WHERE "+where+" AND b.status <> 'canceled' AND b.end_at > $2",
+		id, now,
+	).Scan(&n)
+
+	return n, err
 }
 
 func (r *Repo) InsightsTrend(ctx context.Context, s InsightsScope, from, to, now time.Time, unit, zone string) ([]InsightsBucket, error) {

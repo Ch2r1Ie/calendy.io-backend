@@ -17,11 +17,31 @@ CREATE TABLE event_types (
     seats_per_slot   integer     NOT NULL DEFAULT 0 CHECK (seats_per_slot = 0 OR seats_per_slot BETWEEN 2 AND 1000),
     seats_show_attendees boolean NOT NULL DEFAULT false,
     seats_show_availability boolean NOT NULL DEFAULT true,
+    min_notice_minutes integer   NOT NULL DEFAULT 0 CHECK (min_notice_minutes BETWEEN 0 AND 43200),
+    -- Free time kept clear before and after each booking of this link (minutes).
+    buffer_before_minutes integer NOT NULL DEFAULT 0 CHECK (buffer_before_minutes BETWEEN 0 AND 120),
+    buffer_after_minutes integer NOT NULL DEFAULT 0 CHECK (buffer_after_minutes BETWEEN 0 AND 120),
+    -- Recurring link: a guest may book up to recurring_max weekly sessions, recurring_interval_weeks apart. 0 = off.
+    recurring_interval_weeks integer NOT NULL DEFAULT 0 CHECK (recurring_interval_weeks BETWEEN 0 AND 4),
+    recurring_max    integer     NOT NULL DEFAULT 0 CHECK (recurring_max = 0 OR recurring_max BETWEEN 2 AND 26),
+    -- Optional extras a guest can add while booking: [{id, name, priceCents}], priced in this link's currency.
+    addons           jsonb       NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(addons) = 'array'),
+    duration_prices  jsonb       NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(duration_prices) = 'object'),
+    checkout_methods jsonb       NOT NULL DEFAULT '["card"]' CHECK (jsonb_typeof(checkout_methods) = 'array'),
+    checkout_title   text        NOT NULL DEFAULT '' CHECK (char_length(checkout_title) <= 100),
+    checkout_message text        NOT NULL DEFAULT '' CHECK (char_length(checkout_message) <= 500),
+    checkout_image_url text      NOT NULL DEFAULT '' CHECK (char_length(checkout_image_url) <= 2048),
+    confirmation_message text    NOT NULL DEFAULT '' CHECK (char_length(confirmation_message) <= 500),
+    confirmation_title text      NOT NULL DEFAULT '' CHECK (char_length(confirmation_title) <= 100),
+    date_rules       jsonb       NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(date_rules) = 'object'),
     questions        jsonb       NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(questions) = 'array'),
     -- Lengths (minutes) a guest can pick from. [] = the link has one fixed length, duration_minutes.
     duration_options jsonb       NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(duration_options) = 'array'),
     created_at       timestamptz NOT NULL,
     updated_at       timestamptz NOT NULL,
     UNIQUE (user_id, slug),
-    CHECK ((price_cents = 0) = (currency = ''))
+    CHECK ((price_cents = 0) = (currency = '')),
+    CHECK ((recurring_interval_weeks = 0) = (recurring_max = 0)),
+    CHECK (recurring_max = 0 OR (price_cents = 0 AND seats_per_slot = 0)),
+    CHECK (addons = '[]'::jsonb OR price_cents > 0)
 );

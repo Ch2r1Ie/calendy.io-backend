@@ -3,6 +3,7 @@ package timeoff
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -24,11 +25,15 @@ func NewService(r repo.TimeOffRepository, now func() time.Time) *Service {
 func (s *Service) List(ctx context.Context, userID int64) (TimeOffResponse, error) {
 	rows, err := s.repo.TimeOffs(ctx, userID)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the user's time off entries", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return TimeOffResponse{}, err
 	}
 
 	holidayRows, err := s.repo.TimeOffHolidays(ctx, userID)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the user's holiday time off", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return TimeOffResponse{}, err
 	}
 
@@ -38,6 +43,8 @@ func (s *Service) List(ctx context.Context, userID int64) (TimeOffResponse, erro
 	switch {
 	case errors.Is(err, repo.ErrNotFound):
 	case err != nil:
+		slog.ErrorContext(ctx, "failed to load the user's holiday country", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return TimeOffResponse{}, err
 	default:
 		country = &c
@@ -76,6 +83,8 @@ func (s *Service) Create(ctx context.Context, userID int64, req EntryRequest) (E
 	case errors.Is(err, repo.ErrTimeOffOverlap):
 		return Entry{}, &app.Err_Conflict
 	case err != nil:
+		slog.ErrorContext(ctx, "failed to create the time off entry", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return Entry{}, err
 	}
 
@@ -99,6 +108,8 @@ func (s *Service) Update(ctx context.Context, userID, id int64, req EntryRequest
 	case errors.Is(err, repo.ErrTimeOffOverlap):
 		return Entry{}, &app.Err_Conflict
 	case err != nil:
+		slog.ErrorContext(ctx, "failed to save the time off entry changes", app.ErrAttr(err), slog.Int64("user_id", userID), slog.Int64("id", id))
+
 		return Entry{}, err
 	}
 
@@ -109,6 +120,10 @@ func (s *Service) Delete(ctx context.Context, userID, id int64) error {
 	err := s.repo.DeleteTimeOff(ctx, userID, id)
 	if errors.Is(err, repo.ErrNotFound) {
 		return &app.Err_NotFound
+	}
+
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to delete the time off entry", app.ErrAttr(err), slog.Int64("user_id", userID), slog.Int64("id", id))
 	}
 
 	return err
@@ -149,6 +164,8 @@ func (s *Service) SetHolidays(ctx context.Context, userID int64, req HolidaysReq
 	}
 
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to save the user's holiday time off", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return TimeOffResponse{}, err
 	}
 

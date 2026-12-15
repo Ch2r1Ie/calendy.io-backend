@@ -40,7 +40,7 @@ FLOW
        v
   one transaction:
     lock the user row                            gone -> 1010
-    DELETE bookings where this user is the only host
+    DELETE bookings on this user's links (there is no co-host)
     DELETE users row; ON DELETE CASCADE removes sign-in identities
            (user_identities), links (event types), schedules, time off,
            calendar and integration connections, payments and

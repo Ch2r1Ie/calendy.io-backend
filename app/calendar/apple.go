@@ -3,6 +3,7 @@ package calendar
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"strings"
 
 	"backend/app"
@@ -30,6 +31,7 @@ func (s *Service) ConnectApple(ctx context.Context, userID int64, req AppleConne
 
 	list, err := p.client.Calendars(cctx, string(credentials))
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to verify the Apple calendar credentials", app.ErrAttr(err))
 		return Connection{}, &app.Err_CalendarAuth
 	}
 

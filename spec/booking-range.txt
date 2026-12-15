@@ -25,7 +25,7 @@ FLOW
        |
        v
   data: {bookings: [Booking], nextCursor: ""}   (Booking: booking-list.txt)
-  Unlike the list, it does not cancel unpaid bookings past payment_expires_at
+  Unlike the list, it does not cancel unpaid bookings older than the 33 minute payment hold (created_at)
   first, so such a booking can still show as awaiting-payment here.
 
   Booking responses include location: {kind, address, url} or null. Link identifies the personal event type. Meeting URLs are returned only to authenticated booking hosts.

@@ -19,7 +19,11 @@ func NewHandler(svc *Service) *Handler {
 
 func (h *Handler) List(c echo.Context) error {
 	resp, err := h.svc.List(c.Request().Context(), middleware.UserID(c))
-	return app.Respond(c, resp, err)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
+	}
+
+	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(resp))
 }
 
 func (h *Handler) Busy(c echo.Context) error {
@@ -30,7 +34,11 @@ func (h *Handler) Busy(c echo.Context) error {
 	}
 
 	resp, err := h.svc.BusyBlocks(c.Request().Context(), middleware.UserID(c), req)
-	return app.Respond(c, resp, err)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
+	}
+
+	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(resp))
 }
 
 func (h *Handler) Start(c echo.Context) error {
@@ -44,7 +52,7 @@ func (h *Handler) Start(c echo.Context) error {
 
 	url, cookie, err := h.svc.Start(c.Request().Context(), middleware.UserID(c), c.Param("provider"), req.ReturnTo)
 	if err != nil {
-		return app.Respond(c, StartResponse{}, err)
+		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
 	}
 
 	if cookie != nil {
@@ -74,7 +82,7 @@ func (h *Handler) Callback(c echo.Context) error {
 
 	location, cleared, err := h.svc.Callback(c.Request().Context(), id, callback)
 	if err != nil {
-		return app.Respond(c, struct{}{}, err)
+		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
 	}
 
 	if cleared != nil {
@@ -92,17 +100,28 @@ func (h *Handler) SaveCalendars(c echo.Context) error {
 	}
 
 	resp, err := h.svc.SaveCalendars(c.Request().Context(), middleware.UserID(c), c.Param("provider"), req)
-	return app.Respond(c, resp, err)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
+	}
+
+	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(resp))
 }
 
 func (h *Handler) Refresh(c echo.Context) error {
 	resp, err := h.svc.Refresh(c.Request().Context(), middleware.UserID(c), c.Param("provider"))
-	return app.Respond(c, resp, err)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
+	}
+
+	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(resp))
 }
 
 func (h *Handler) Disconnect(c echo.Context) error {
-	err := h.svc.Disconnect(c.Request().Context(), middleware.UserID(c), c.Param("provider"))
-	return app.Respond(c, struct{}{}, err)
+	if err := h.svc.Disconnect(c.Request().Context(), middleware.UserID(c), c.Param("provider")); err != nil {
+		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
+	}
+
+	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(struct{}{}))
 }
 
 func (h *Handler) ConnectApple(c echo.Context) error {
@@ -113,5 +132,9 @@ func (h *Handler) ConnectApple(c echo.Context) error {
 	}
 
 	resp, err := h.svc.ConnectApple(c.Request().Context(), middleware.UserID(c), req)
-	return app.Respond(c, resp, err)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
+	}
+
+	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(resp))
 }

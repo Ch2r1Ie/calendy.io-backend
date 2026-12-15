@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"backend/http/httpx"
+
+	"github.com/go-resty/resty/v2"
 )
 
 type Sender interface {
@@ -41,7 +43,7 @@ func (s *logSender) Send(ctx context.Context, m Message) error {
 }
 
 type cloudflareSender struct {
-	client    *http.Client
+	client    *resty.Client
 	from      string
 	accountID string
 	apiToken  string

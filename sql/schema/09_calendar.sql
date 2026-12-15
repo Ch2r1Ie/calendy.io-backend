@@ -17,7 +17,7 @@ CREATE TABLE connected_calendars (
     connection_id   bigint  NOT NULL REFERENCES calendar_connections (id) ON DELETE CASCADE,
     calendar_id     text    NOT NULL CHECK (char_length(calendar_id) BETWEEN 1 AND 1024),
     name            text    NOT NULL CHECK (char_length(name) <= 255),
-    color           text    NOT NULL CHECK (char_length(color) <= 32),
+    color           text    NOT NULL CHECK (color ~ '^#[0-9A-Fa-f]{3,31}$'),
     is_primary      boolean NOT NULL DEFAULT false,
     writable        boolean NOT NULL DEFAULT false,
     check_conflicts boolean NOT NULL DEFAULT false,
@@ -31,7 +31,7 @@ CREATE UNIQUE INDEX connected_calendars_destination_key ON connected_calendars (
 
 CREATE TABLE booking_calendar_events (
     booking_id  bigint      NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
-    user_id     bigint      NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    user_id     bigint      NOT NULL,
     provider    text        NOT NULL CHECK (provider IN ('google', 'outlook', 'apple')),
     calendar_id text        NOT NULL CHECK (char_length(calendar_id) BETWEEN 1 AND 1024),
     event_id    text        NOT NULL CHECK (char_length(event_id) BETWEEN 1 AND 1024),

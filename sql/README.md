@@ -8,15 +8,16 @@ The schema is split by domain into `sql/schema/`, one file per domain. Files are
 | `02_auth.sql` | Supabase identity mapping | `user_identities` | `app/auth`, `db/repo/user.go` |
 | `04_event_type.sql` | Links (event types) | `event_types` | `app/event_type`, `db/repo/event_type.go` |
 | `05_availability.sql` | Availability schedules | `schedules` | `app/availability`, `db/repo/schedule.go` |
-| `07_booking.sql` | Bookings and their host | `bookings`, `booking_hosts` | `app/booking`, `app/insights`, `db/repo/booking.go`, `db/repo/insights.go` |
+| `07_booking.sql` | Bookings (the host is the link's owner) | `bookings` | `app/booking`, `app/insights`, `db/repo/booking.go`, `db/repo/insights.go` |
 | `08_time_off.sql` | Out of office: time off and blocked holidays | `time_off`, `time_off_holidays`, `time_off_settings` | `app/timeoff`, `db/repo/time_off.go` |
 | `09_calendar.sql` | Calendar connections and booking events | `calendar_connections`, `connected_calendars`, `booking_calendar_events` | `app/calendar`, `db/repo/calendar.go` |
 | `10_integration.sql` | External provider credentials | `integration_connections`, `integration_meetings` | `db/repo/integration.go` |
-| `11_payment.sql` | Stripe payments for paid booking links | `payments` | `app/booking` (payment.go), `db/repo/payment.go` |
+| `11_payment.sql` | Stripe payments for paid booking links | `payments` | `app/booking` (payment.go), `app/payment`, `db/repo/payment.go`, `db/repo/payment_history.go` |
+| `13_pass.sql` | Packages and memberships a host sells, the passes guests buy, their payments (and `bookings.pass_id`, which references passes) | `offers`, `passes`, `pass_payments` | `app/pass`, `app/booking` (pricing.go), `db/repo/pass.go` |
 
-`03` and `06` are intentionally missing: `03` held the old auth tables (removed when sign-in moved to Supabase) and `06` held teams (removed). Do not reuse them. The next free number is `12`.
+`03`, `06` and `12` are intentionally missing: `03` held the old auth tables (removed when sign-in moved to Supabase), `06` held teams and `12` held discount codes (both removed). Do not reuse them. The next free number is `14`.
 
-A new domain gets the next number and its own file (for example `12_workflow.sql`), named after its `app/<feature>` package. A change to an existing table goes in that table's file. No database has been deployed yet, so there are no migration files: edit the schema file directly, and start a migrations folder only once a real database exists.
+A new domain gets the next number and its own file (for example `14_workflow.sql`), named after its `app/<feature>` package. A change to an existing table goes in that table's file. No database has been deployed yet, so there are no migration files: edit the schema file directly, and start a migrations folder only once a real database exists.
 
 ## Apply
 

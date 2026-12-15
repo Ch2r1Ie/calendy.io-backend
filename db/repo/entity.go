@@ -3,22 +3,22 @@ package repo
 import "time"
 
 type TblUser struct {
-	ID          int64
-	Email       string
-	Name        string
-	Picture     string
-	Handle      string
-	Headline    string
-	Bio         string
-	Location    string
-	Website     string
-	Socials     []byte
-	TimeZone    string
-	TimeFormat  string
-	WeekStart   string
-	OnboardedAt *time.Time
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID         int64
+	Email      string
+	Name       string
+	Picture    string
+	Handle     string
+	Headline   string
+	Bio        string
+	Location   string
+	Website    string
+	Socials    []byte
+	TimeZone   string
+	TimeFormat string
+	WeekStart  string
+	Onboarded  bool
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 type TblUserIdentity struct {
@@ -31,28 +31,42 @@ type TblUserIdentity struct {
 }
 
 type TblEventType struct {
-	ID                    int64
-	UserID                int64
-	Title                 string
-	Slug                  string
-	Description           string
-	DurationMinutes       int
-	Hidden                bool
-	Kind                  string
-	TimeZone              string
-	Location              string
-	LocationURL           string
-	LocationAddress       string
-	LocationOptions       []byte
-	PriceCents            int
-	Currency              string
-	SeatsPerSlot          int
-	SeatsShowAttendees    bool
-	SeatsShowAvailability bool
-	Questions             []byte
-	DurationOptions       []byte
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
+	ID                     int64
+	UserID                 int64
+	Title                  string
+	Slug                   string
+	Description            string
+	DurationMinutes        int
+	Hidden                 bool
+	Kind                   string
+	TimeZone               string
+	Location               string
+	LocationURL            string
+	LocationAddress        string
+	LocationOptions        []byte
+	PriceCents             int
+	Currency               string
+	SeatsPerSlot           int
+	SeatsShowAttendees     bool
+	SeatsShowAvailability  bool
+	Questions              []byte
+	DurationOptions        []byte
+	MinNoticeMinutes       int
+	BufferBeforeMinutes    int
+	BufferAfterMinutes     int
+	RecurringIntervalWeeks int
+	RecurringMax           int
+	Addons                 []byte
+	DurationPrices         []byte
+	CheckoutMethods        []byte
+	CheckoutTitle          string
+	CheckoutMessage        string
+	CheckoutImageURL       string
+	DateRules              []byte
+	ConfirmationMessage    string
+	ConfirmationTitle      string
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
 }
 
 type TblSchedule struct {
@@ -71,7 +85,7 @@ type TblBooking struct {
 	ID               int64
 	UID              string
 	Title            string
-	EventTypeID      *int64
+	EventTypeID      int64
 	StartAt          time.Time
 	EndAt            time.Time
 	Status           string
@@ -85,10 +99,14 @@ type TblBooking struct {
 	MeetingURL       string
 	LocationOption   []byte
 	CancelReason     string
-	CanceledAt       *time.Time
+	SeriesUID        string
+	SeriesIndex      int
+	SeriesTotal      int
+	Addons           []byte
+	AddonsCents      int
+	PassID           int64
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
-	PaymentExpiresAt *time.Time
 }
 
 type TblCalendarConnection struct {
@@ -137,7 +155,6 @@ type TblTimeOff struct {
 }
 
 type TblTimeOffHoliday struct {
-	ID        int64
 	UserID    int64
 	Country   string
 	Date      string
@@ -149,7 +166,6 @@ type TblTimeOffHoliday struct {
 type TblPayment struct {
 	ID                int64
 	BookingID         int64
-	UserID            int64
 	StripeAccountID   string
 	CheckoutSessionID string
 	CheckoutURL       string

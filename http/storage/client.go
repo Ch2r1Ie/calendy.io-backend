@@ -11,16 +11,19 @@ import (
 	"strings"
 
 	"backend/http/httpx"
+
+	"github.com/go-resty/resty/v2"
 )
 
 type Client interface {
 	Upload(context.Context, string, []byte, string) (string, error)
 	Delete(context.Context, string) error
+	PublicURL(string) string
 }
 
 type client struct {
 	base, key string
-	http      *http.Client
+	http      *resty.Client
 }
 
 func New(base, key string) Client {
@@ -33,7 +36,7 @@ func (c *client) Upload(ctx context.Context, path string, data []byte, contentTy
 		return "", err
 	}
 
-	return c.base + "/storage/v1/object/public/" + bucket + "/" + path, nil
+	return c.PublicURL(path), nil
 }
 
 func (c *client) Delete(ctx context.Context, path string) error {
@@ -56,4 +59,8 @@ func (c *client) request(ctx context.Context, method, path string, body io.Reade
 	}
 
 	return nil
+}
+
+func (c *client) PublicURL(path string) string {
+	return c.base + "/storage/v1/object/public/" + bucket + "/" + path
 }

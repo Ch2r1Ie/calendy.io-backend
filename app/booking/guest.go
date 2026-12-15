@@ -21,7 +21,14 @@ func (s *Service) GuestBooking(ctx context.Context, uid string) (GuestBooking, e
 	if v.Booking.Status == repo.BookingAwaitingPay {
 		if p, ok, err := s.paymentFor(ctx, v.Booking.ID); err == nil && ok {
 			if _, err := s.settle(ctx, p); err != nil {
-				slog.WarnContext(ctx, "payment not checked")
+
+				slog.ErrorContext(
+					ctx,
+					"failed to refresh the payment status of the guest's booking",
+					app.ErrAttr(err),
+					slog.Int64("booking_id", v.Booking.ID),
+				)
+
 			}
 		}
 
@@ -46,6 +53,14 @@ func (s *Service) GuestCancel(ctx context.Context, uid string, req ReasonRequest
 		return GuestBooking{}, err
 	}
 
+	if req.All && v.Booking.SeriesUID != "" {
+		if err := s.cancelSeries(ctx, v.Booking, reason, false); err != nil {
+			return GuestBooking{}, err
+		}
+
+		return s.refreshedGuestBooking(ctx, v.Booking.UID)
+	}
+
 	now := s.now().UTC()
 	if !guestCanCancel(v.Booking, now) {
 		return GuestBooking{}, &app.Err_Conflict
@@ -57,8 +72,22 @@ func (s *Service) GuestCancel(ctx context.Context, uid string, req ReasonRequest
 	}
 
 	if err != nil {
+
+		slog.ErrorContext(
+			ctx,
+			"failed to cancel the booking for the guest",
+			app.ErrAttr(err),
+		)
+
 		return GuestBooking{}, err
 	}
+
+	slog.InfoContext(
+		ctx,
+		"booking.canceled_by_guest",
+		slog.Int64("booking_id", v.Booking.ID),
+		slog.String("status_was", v.Booking.Status),
+	)
 
 	if v.Booking.Status != repo.BookingAwaitingPay {
 		s.notifier.BookingCanceledByGuest(ctx, v.Booking.UID)
@@ -67,8 +96,19 @@ func (s *Service) GuestCancel(ctx context.Context, uid string, req ReasonRequest
 	s.releaseOnCancel(ctx, v.Booking)
 	s.releaseBooking(ctx, v.Booking)
 
-	updated, err := s.bookings.BookingByUID(ctx, v.Booking.UID)
+	return s.refreshedGuestBooking(ctx, v.Booking.UID)
+}
+
+func (s *Service) refreshedGuestBooking(ctx context.Context, uid string) (GuestBooking, error) {
+	updated, err := s.bookings.BookingByUID(ctx, uid)
 	if err != nil {
+
+		slog.ErrorContext(
+			ctx,
+			"failed to reload the guest's booking after cancel",
+			app.ErrAttr(err),
+		)
+
 		return GuestBooking{}, err
 	}
 
@@ -86,6 +126,14 @@ func (s *Service) bookingByUID(ctx context.Context, uid string) (repo.BookingVie
 		return repo.BookingView{}, &app.Err_NotFound
 	}
 
+	if err != nil {
+		slog.ErrorContext(
+			ctx,
+			"failed to load the booking by its uid",
+			app.ErrAttr(err),
+		)
+	}
+
 	return v, err
 }
 
@@ -94,6 +142,13 @@ func (s *Service) toGuestBooking(ctx context.Context, v repo.BookingView) (Guest
 	ids := []int64{b.ID}
 	names, err := s.bookings.BookingHosts(ctx, ids)
 	if err != nil {
+
+		slog.ErrorContext(
+			ctx,
+			"failed to load the hosts for the guest's booking",
+			app.ErrAttr(err),
+		)
+
 		return GuestBooking{}, err
 	}
 
@@ -104,16 +159,20 @@ func (s *Service) toGuestBooking(ctx context.Context, v repo.BookingView) (Guest
 	}
 
 	out := GuestBooking{
-		UID:          b.UID,
-		Title:        b.Title,
-		Start:        b.StartAt.UTC(),
-		End:          b.EndAt.UTC(),
-		Status:       b.Status,
-		Attendee:     GuestAttendee{Name: b.AttendeeName, TimeZone: b.AttendeeTimeZone},
-		Notes:        b.Notes,
-		Hosts:        hosts,
-		CancelReason: b.CancelReason,
-		CanCancel:    guestCanCancel(b, s.now().UTC()),
+		UID:                 b.UID,
+		Title:               b.Title,
+		Start:               b.StartAt.UTC(),
+		End:                 b.EndAt.UTC(),
+		Status:              b.Status,
+		Attendee:            GuestAttendee{Name: b.AttendeeName, TimeZone: b.AttendeeTimeZone},
+		Notes:               b.Notes,
+		Hosts:               hosts,
+		CancelReason:        b.CancelReason,
+		CanCancel:           guestCanCancel(b, s.now().UTC()),
+		Series:              seriesInfo(b),
+		Addons:              repo.ParseAddons(b.Addons),
+		ConfirmationTitle:   v.ConfirmationTitle,
+		ConfirmationMessage: v.ConfirmationMessage,
 	}
 
 	if v.Location != "" {

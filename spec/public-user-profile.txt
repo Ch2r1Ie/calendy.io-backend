@@ -36,3 +36,6 @@ FLOW
   "custom") is not returned here either; the guest gets it after booking.
 
   Automatic Zoom and Teams options are exposed only while the owner has an active, configured connection. Links with no available location are omitted or return 1010. Reusable meeting URLs remain available without an integration.
+
+Each link has the same shape as public-user-link.txt link (durationOptions, price.durationPrices, confirmationMessage,
+confirmationTitle included).

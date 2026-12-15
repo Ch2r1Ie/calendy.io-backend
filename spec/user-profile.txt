@@ -79,12 +79,12 @@ POST FLOW
        v
   socials     null or a list of at most 8 {type, url}, one per type
               type  linkedin, x, instagram, github, youtube, tiktok, facebook,
-                    threads, bluesky, dribbble, behance, medium
+                    threads, bluesky, dribbble, behance, medium, fastwork
               url   trimmed, https, at most 200 characters, no user:password,
                     host is the type's site (www. allowed):
                     linkedin.com, x.com or twitter.com, instagram.com, github.com,
                     youtube.com, tiktok.com, facebook.com, threads.com or threads.net,
-                    bsky.app, dribbble.com, behance.net, medium.com,
+                    bsky.app, dribbble.com, behance.net, medium.com, fastwork.co, fastwork.com,
                     and a path after the host
        +-- fails -> 1001
        |

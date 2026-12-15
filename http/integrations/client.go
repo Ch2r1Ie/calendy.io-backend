@@ -12,6 +12,8 @@ import (
 	"golang.org/x/oauth2"
 
 	"backend/http/httpx"
+
+	"github.com/go-resty/resty/v2"
 )
 
 type Client interface {
@@ -29,7 +31,7 @@ type MeetingClient interface {
 type client struct {
 	provider Provider
 	oauth    *oauth2.Config
-	http     *http.Client
+	http     *resty.Client
 }
 
 type meetingAPI struct {

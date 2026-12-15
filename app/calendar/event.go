@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"backend/app"
@@ -24,6 +25,8 @@ func (s *Service) addEvent(ctx context.Context, p provider, userID int64, ev app
 	}
 
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the calendar connection to add the event", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return EventRef{}, err
 	}
 
@@ -33,6 +36,8 @@ func (s *Service) addEvent(ctx context.Context, p provider, userID int64, ev app
 
 	cals, err := s.repo.ConnectedCalendars(ctx, userID, conn.ID)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the connected calendars to add the event", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return EventRef{}, err
 	}
 
@@ -98,6 +103,8 @@ func (s *Service) removeEvent(ctx context.Context, userID int64, ref EventRef) e
 	}
 
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the calendar connection to remove the event", app.ErrAttr(err), slog.Int64("user_id", userID))
+
 		return err
 	}
 
@@ -127,6 +134,8 @@ func (s *Service) removeEvent(ctx context.Context, userID int64, ref EventRef) e
 func (s *Service) AddBookingEvents(ctx context.Context, bookingID int64, hostUserIDs []int64, ev app.CalendarEvent) (string, error) {
 	existing, err := s.repo.BookingCalendarEvents(ctx, bookingID)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the booking's existing calendar events", app.ErrAttr(err), slog.Int64("booking_id", bookingID))
+
 		return "", err
 	}
 
@@ -157,6 +166,7 @@ func (s *Service) AddBookingEvents(ctx context.Context, bookingID int64, hostUse
 
 			if err != nil {
 				failed++
+				slog.ErrorContext(ctx, "failed to add the booking to a host's calendar", app.ErrAttr(err), slog.Int64("booking_id", bookingID), slog.Int64("user_id", userID))
 				continue
 			}
 
@@ -171,7 +181,12 @@ func (s *Service) AddBookingEvents(ctx context.Context, bookingID int64, hostUse
 
 			if err := s.repo.AddBookingCalendarEvent(ctx, event); err != nil {
 				failed++
-				_ = s.removeEvent(ctx, userID, ref)
+				slog.ErrorContext(ctx, "calendar: save event reference failed", slog.Int64("booking_id", bookingID), slog.Int64("user_id", userID), slog.String("error", err.Error()))
+
+				if rerr := s.removeEvent(ctx, userID, ref); rerr != nil {
+					slog.ErrorContext(ctx, "calendar: remove orphan event failed", slog.Int64("booking_id", bookingID), slog.Int64("user_id", userID), slog.String("error", rerr.Error()))
+				}
+
 				continue
 			}
 
@@ -193,6 +208,8 @@ func (s *Service) AddBookingEvents(ctx context.Context, bookingID int64, hostUse
 func (s *Service) RemoveBookingEvents(ctx context.Context, bookingID int64) error {
 	rows, err := s.repo.BookingCalendarEvents(ctx, bookingID)
 	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the booking's calendar events to remove", app.ErrAttr(err), slog.Int64("booking_id", bookingID))
+
 		return err
 	}
 

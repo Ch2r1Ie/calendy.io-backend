@@ -1,6 +1,6 @@
 ---
 name: go-backend
-description: How Go code is laid out and written in the calendy.io backend (Echo, layered app/<feature> packages, repo interfaces, outside APIs in http/<service>, shared error codes and response envelope, per-endpoint specs). Use before writing, changing, reviewing or planning any Go code in this backend, adding an endpoint or feature, wiring a route, calling an outside API, or running the checks.
+description: Follow the calendy.io Go backend conventions for feature packages, repository interfaces, external clients, API responses, and endpoint specifications.
 ---
 
 # calendy.io Go backend
@@ -51,6 +51,10 @@ goes and how it is written.
     assigned to a named variable first and the variable is passed; never
     build one inside a call's arguments (`append` elements and empty literals like `struct{}{}` excepted). See
     `references/code-style.md`, General.
+12. **Log failures and state changes for investigation.** Plain `slog` with
+    `slog.ErrorContext` (never `slog.Warn`), the `app.ErrAttr(err)` field and the ids of the
+    rows involved; one Info line per business event; small fields only (ids and counts, never
+    emails, tokens, bodies or slices). Read the `logging` skill before writing a service.
 
 ## Adding an endpoint or feature
 
@@ -78,7 +82,7 @@ go vet ./...
 go build ./...
 ```
 
-`make check` runs all three; `make run` loads `.env` and runs. Do not report
+`make check` runs all three; `make run` loads `.env.local` and runs. Do not report
 work as done until all three pass.
 
 ## References (read the one you need)

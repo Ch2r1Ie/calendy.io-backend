@@ -7,7 +7,7 @@ Sources: app/booking/handler.go, personal.go, book.go, slots.go, seats.go, payme
          booking.go (AddBooking, HostBusy, SetBookingMeetingURL), payment.go (CompletePayment),
          time_off.go, main.go
 
-Route: no auth + body limit 4K; per-path rate limiter, cross-origin check (main.go).
+Route: no auth + body limit 64K; per-path rate limiter, cross-origin check (main.go).
 
 Before the handler runs:
   rate limited                            -> HTTP 429 1007
@@ -17,7 +17,6 @@ Responses: success is HTTP 200 {code: "0000", message: "Success", data: ...}.
 Errors from the service are HTTP 500 with their code:
 1001 invalid request, 1010 not found, 1017 slot unavailable, 1020 payment unavailable,
 2000 an Apple Calendar lookup failed, 9999 anything else.
-
 
 FLOW
 
@@ -46,7 +45,7 @@ FLOW
   no location option available (public-user-link.txt)            -> 1010
   location omitted: the first available option; given: it must be one of
   the available options                                          -> 1001
-  start earlier than now + 60 min, or later than now + 60 days -> 1017
+  start earlier than now + the link minimum notice (default none), or later than now + 60 days -> 1017
   start is not a slot start (public-user-slots.txt) of the host's default
   schedule for the link's duration, or there is no default schedule -> 1017
   start overlaps time off, a blocked holiday or a calendar busy time -> 1017
@@ -55,10 +54,10 @@ FLOW
   one transaction (repo AddBooking):
     lock the host's users row
     same link + start + end + guest email already booked (not canceled)
-       -> return that booking again (retries are safe, nothing is re-sent)
+       -> 1017; never return the existing booking's private management UID
     the host has a booking that overlaps                        -> 1017
     INSERT bookings (event_type_id = the link, status accepted, random uid)
-    and booking_hosts (the host)
+    (the host is the link's owner)
        |
        v
   data: {uid, start, end (UTC), hosts: [host name], locationUrl, status, checkoutUrl?}
@@ -69,14 +68,14 @@ FLOW
 
   PAID LINK (link.price set):
     the host's Stripe account must still be connected     -> else 1020
-    the booking is inserted as awaiting-payment with payment_expires_at = now + 33 min
+    the booking is inserted as awaiting-payment with the hold lasting 33 min from created_at
     a Stripe Checkout Session is made on the host's account (Stripe-Account
     header, card only, expires after 31 min): mode payment; success and cancel return to
     FRONTEND_URL/booking?uid=<uid>&payment=done|canceled
        +-- Stripe fails -> the booking is canceled ("Payment not completed") -> 1020
     a payments row (status pending) keeps the session id and checkoutUrl
-    data.checkoutUrl is where the guest pays. A retry with the same start and
-    email returns the same booking and, while still unpaid, the same checkoutUrl.
+    data.checkoutUrl is where the guest pays. A duplicate request receives 1017;
+    use the original checkout or management link to resume payment.
     No emails, calendar event or video meeting are made until payment
     (stripe-webhook.txt, public-booking-detail.txt).
 
@@ -113,3 +112,48 @@ FLOW
   The selected option is saved with the booking and used for its confirmation, guest page and calendar event.
 
   Automatic Zoom and Teams options are exposed only while the owner has an active, configured connection. Links with no available location are omitted or return 1010. Reusable meeting URLs remain available without an integration.
+
+Buffer (added): the booking is refused with 1017 unless [start - bufferBeforeMinutes, end + bufferAfterMinutes] is free of
+busy spans; the same check runs again inside the booking transaction.
+
+Notice and price (updated): the earliest bookable start is now + the link's minNoticeMinutes (default none).
+The Stripe amount is payment.durationPrices[chosen length] when present, else priceCents. The checkout
+session uses the link's methods, title (product name), message (custom submit text) and image.
+
+Answers (updated): short, long, number, url, date, checkbox: answers[id] trimmed, at most 1000 characters, format checked per
+type, a required checkbox must be exactly "Yes"; required and empty -> 1001; hidden -> ignored.
+The start must also satisfy the link's dates rules (public-user-slots.txt) -> 1017. Payment methods, product name, submit
+message and image come from the link's payment.checkout (card by default).
+
+Recurring booking (added): Body field occurrences (integer, optional). 0, 1 or omitted books one time as above.
+  2..recurring.maxOccurrences on a recurring link books a weekly series; anything else (more than the link's
+  maximum, or any value above 1 on a link that is not recurring)                                         -> 1001
+  Sources: app/booking/series.go (seriesStarts, sessionStarts, bookSeries, bookedSeries),
+           db/repo/booking.go (AddBookingSeries)
+
+  Session i starts i * intervalWeeks weeks after the chosen start, at the same wall-clock time in the link's timeZone
+  (so a 10:00 session stays at 10:00 across a daylight-saving change). Every session lasts the chosen duration.
+  Each session must pass the same checks as a single booking: inside the host's open time, the link's dates rules,
+  free of busy time with the buffers (bufferBeforeMinutes / bufferAfterMinutes). Only the first session has to meet
+  minNoticeMinutes and the 60 day booking window; later sessions may fall beyond it.
+       +-- any session fails          -> nothing is booked, 1017
+  All sessions are inserted in ONE transaction after the host row is locked, and each is re-checked against the
+  busy spans around it (a race with another guest -> nothing is booked, 1017).
+  Each session is its own booking (own uid, own calendar event and meeting) sharing a series_uid, with
+  series_index 1..N and series_total N. Status is accepted. A paid or seated link is never recurring.
+
+  data adds sessions: [{uid, start, end}, ...] (every session, in order). uid/start/end at the top are the first session's.
+
+  After the response, in the background: calendar events and meetings for every session in order, then ONE
+  confirmation email for the series (guest, other guests, hosts): the first session's details, a numbered list of all
+  sessions, and one invite.ics holding one event per session. The guest's file links each event to its own booking page.
+
+Add-ons (added): Body field addons (array of add-on ids from the link's `addons`, optional).
+  Each id must be one of the link's add-ons and appear once, else 1001; add-ons with occurrences > 1 are 1001.
+  The booking stores them (addons, addons_cents); checkout gets one line item per add-on, so the amount due is
+  the session price plus the add-ons. The link's public data
+  (GET .../link/:link) lists them as `addons: [{id, name, priceCents}]`; the guest booking view returns the booked ones.
+
+Pass (added): Body field passCode (optional). Pays the session with a package or membership (see pass.txt):
+  not the host's, not held by the booking email, not paid/in date, no credit left, not covering the link,   or with occurrences > 1                                                                  -> 1023
+  With a valid pass the session costs 0 (no checkout unless add-ons were chosen).

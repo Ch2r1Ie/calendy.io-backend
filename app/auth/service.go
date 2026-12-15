@@ -1,7 +1,9 @@
 package auth
 
 import (
+	"backend/app"
 	"context"
+	"log/slog"
 	"strconv"
 	"strings"
 	"unicode"
@@ -23,8 +25,17 @@ func NewService(
 }
 
 func (s *Service) Session(ctx context.Context, userID int64, pending, verified bool) (SessionResponse, error) {
+
 	u, err := s.users.User(ctx, userID)
 	if err != nil {
+
+		slog.ErrorContext(
+			ctx,
+			"failed to load the signed-in user for the session",
+			app.ErrAttr(err),
+			slog.Int64("user_id", userID),
+		)
+
 		return SessionResponse{}, err
 	}
 
@@ -44,10 +55,14 @@ func (s *Service) Session(ctx context.Context, userID int64, pending, verified b
 		TimeZone:   u.TimeZone,
 		TimeFormat: u.TimeFormat,
 		WeekStart:  u.WeekStart,
-		Onboarded:  u.OnboardedAt != nil,
+		Onboarded:  u.Onboarded,
 	}
 
-	return SessionResponse{User: user, MFAPending: pending, MFAMethods: methods}, nil
+	return SessionResponse{
+		User:       user,
+		MFAPending: pending,
+		MFAMethods: methods,
+	}, nil
 }
 
 func initials(name, email string) string {

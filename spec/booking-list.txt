@@ -30,7 +30,7 @@ FLOW
        |
        v
   data: {bookings: [Booking], nextCursor: string ("" on the last page)}
-  Before reading, unpaid bookings past payment_expires_at are canceled
+  Before reading, unpaid bookings older than the 33 minute payment hold (created_at) are canceled
   (all users; a failure is only logged).
   Booking.payment is null for free links, else
     {status: pending|paid|refunded|expired, amountCents, currency}
@@ -51,3 +51,7 @@ FLOW
   confirmation.
 
   Booking responses include location: {kind, address, url} or null. Link identifies the personal event type. Meeting URLs are returned only to authenticated booking hosts.
+
+
+Recurring bookings (added): every booking has series: null, or {index, total} (1-based) when it is one session of a
+recurring booking.
