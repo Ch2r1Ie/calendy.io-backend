@@ -7,20 +7,6 @@
       "source": "obra/superpowers",
       "sourceType": "github"
     },
-    "connect-recommend": {
-      "commit": "2c5e8d1399858616374230fc16ab912d628af6ca",
-      "computedHash": "7b41ace66a33e85c9dfef6f53aadfd000b558d9e82f2e0ac6d19db4065902221",
-      "skillPath": "skills/connect-recommend/SKILL.md",
-      "source": "stripe/ai",
-      "sourceType": "github"
-    },
-    "connect-required-verification-information": {
-      "commit": "2c5e8d1399858616374230fc16ab912d628af6ca",
-      "computedHash": "befbbfa39b9d9e703f366f2eb5bb9918ccd930cbb37376a555e43fcc767e89e0",
-      "skillPath": "skills/connect-required-verification-information/SKILL.md",
-      "source": "stripe/ai",
-      "sourceType": "github"
-    },
     "diagnosing-superpowers": {
       "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
       "computedHash": "4a94f65ff15b1cce6815102917a0b15b545e98fc0e7ada7b73b1ef3d2ac9dc00",
@@ -103,13 +89,6 @@
       "computedHash": "8a2e0659c09343699f95adc83ce94ea6aa591031b1c05a4e7e858aabca4791a7",
       "skillPath": "skills/security-audit/SKILL.md",
       "source": "cloudflare/security-audit-skill",
-      "sourceType": "github"
-    },
-    "stripe-best-practices": {
-      "commit": "2c5e8d1399858616374230fc16ab912d628af6ca",
-      "computedHash": "7bcf1b446406b973864e1af45140147fdd93866dc1a345e92a9e0cc2a56ad577",
-      "skillPath": "skills/stripe-best-practices/SKILL.md",
-      "source": "stripe/ai",
       "sourceType": "github"
     },
     "subagent-driven-development": {
