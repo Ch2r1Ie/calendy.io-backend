@@ -43,6 +43,7 @@ func (c *client) CreateCheckout(ctx context.Context, account string, in Checkout
 	form := url.Values{}
 	form.Set("success_url", in.SuccessURL)
 	form.Set("cancel_url", in.CancelURL)
+
 	if in.Reference != "" {
 		form.Set("client_reference_id", in.Reference)
 		form.Set("metadata[reference]", in.Reference)
@@ -50,6 +51,7 @@ func (c *client) CreateCheckout(ctx context.Context, account string, in Checkout
 
 	form.Set("expires_at", strconv.FormatInt(in.ExpiresAt.Unix(), 10))
 	methods := in.Methods
+
 	if in.Monthly {
 		methods = []string{"card"}
 	}

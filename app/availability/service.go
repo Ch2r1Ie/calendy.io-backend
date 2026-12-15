@@ -21,8 +21,14 @@ type Service struct {
 	now  func() time.Time
 }
 
-func NewService(r repo.ScheduleRepository, now func() time.Time) *Service {
-	return &Service{repo: r, now: now}
+func NewService(
+	repo repo.ScheduleRepository,
+	now func() time.Time,
+) *Service {
+	return &Service{
+		repo: repo,
+		now:  now,
+	}
 }
 
 func (s *Service) List(ctx context.Context, userID int64) (SchedulesResponse, error) {
