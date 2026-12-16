@@ -166,7 +166,7 @@ func (s *Service) completePayment(ctx context.Context, p repo.TblPayment, state 
 		slog.ErrorContext(ctx, "the amount Stripe took differs from the amount of the booking payment", slog.String("error", "amount mismatch"), slog.Int64("payment_id", p.ID), slog.Int64("booking_id", p.BookingID), slog.Int("expected_cents", p.AmountCents), slog.Int("paid_cents", state.AmountCents))
 	}
 
-	result, err := s.bookings.CompletePayment(ctx, p.CheckoutSessionID, state.PaymentIntentID, now)
+	result, err := s.bookings.CompletePayment(ctx, p.CheckoutSessionID, state.PaymentIntentID, state.AmountCents, state.Currency, now)
 	if err != nil {
 		slog.ErrorContext(ctx, "failed to confirm the booking after payment", app.ErrAttr(err), slog.Int64("payment_id", p.ID), slog.Int64("booking_id", p.BookingID))
 
@@ -227,7 +227,7 @@ func (s *Service) Webhook(ctx context.Context, payload []byte, signature string)
 
 	p, err := s.bookings.PaymentBySession(ctx, ev.ObjectID)
 	if errors.Is(err, repo.ErrNotFound) {
-		return false, s.passEvent(ctx, ev)
+		return false, nil
 	}
 
 	if err != nil {
@@ -242,14 +242,6 @@ func (s *Service) Webhook(ctx context.Context, payload []byte, signature string)
 
 	_, err = s.settle(ctx, p)
 	return false, err
-}
-
-func (s *Service) passEvent(ctx context.Context, ev stripe.Event) error {
-	if s.pay.Passes == nil {
-		return nil
-	}
-
-	return s.pay.Passes.Webhook(ctx, ev)
 }
 
 func (s *Service) paymentFor(ctx context.Context, bookingID int64) (repo.TblPayment, bool, error) {

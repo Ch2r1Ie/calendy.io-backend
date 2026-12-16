@@ -101,27 +101,6 @@ func detailRows(nt notice, zone string) []row {
 	return rows
 }
 
-func guestReminder(nt notice, until string) email.Message {
-	when := whenIn(nt, nt.guest.zone)
-	intro := "Reminder: " + nt.title + " starts in " + until + "."
-
-	return message(nt.guest.email, "Reminder: "+nt.title+" on "+when, intro, detailRows(nt, nt.guest.zone),
-		"Need to make a change? Manage or cancel your booking:", nt.manageURL, email.Attachment{})
-}
-
-func extraGuestReminder(nt notice, to, until string) email.Message {
-	intro := "Reminder: " + nt.title + " with " + hostNames(nt.hosts) + " starts in " + until + "."
-	return message(to, "Reminder: "+nt.title+" on "+whenIn(nt, nt.guest.zone), intro, detailRows(nt, nt.guest.zone), "", "", email.Attachment{})
-}
-
-func hostReminder(nt notice, host person, until string) email.Message {
-	when := whenIn(nt, host.zone)
-	intro := "Reminder: " + nt.title + " with " + nt.guest.name + " starts in " + until + "."
-	rows := append(detailRows(nt, host.zone), row{"Guest", nt.guest.name + " <" + nt.guest.email + ">"}, row{"Guest's time zone", nt.guest.zone})
-
-	return message(host.email, "Reminder: "+nt.title+" with "+nt.guest.name+" on "+when, intro, rows, "To manage or cancel this booking, open your bookings:", nt.hostBookingsURL, email.Attachment{})
-}
-
 func message(to, subject, intro string, rows []row, linkText, link string, ics email.Attachment) email.Message {
 	var text strings.Builder
 	text.WriteString(intro + "\n\n")

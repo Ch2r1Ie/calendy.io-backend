@@ -111,6 +111,7 @@ func (c *client) Revoke(ctx context.Context, token string) error {
 func (c *client) Calendars(ctx context.Context, accessToken string) ([]calendarapi.Calendar, error) {
 	out := make([]calendarapi.Calendar, 0)
 	pageToken := ""
+	complete := false
 
 	for range calendarListPages {
 		q := url.Values{"maxResults": {calendarListMax}}
@@ -145,10 +146,16 @@ func (c *client) Calendars(ctx context.Context, accessToken string) ([]calendara
 		}
 
 		if page.NextPageToken == "" {
+			complete = true
+
 			break
 		}
 
 		pageToken = page.NextPageToken
+	}
+
+	if !complete {
+		return nil, errors.New("google calendar: too many calendar list pages")
 	}
 
 	return out, nil
@@ -176,6 +183,10 @@ func (c *client) FreeBusy(ctx context.Context, accessToken string, calendarIDs [
 		}
 
 		for _, cal := range result.Calendars {
+			if len(cal.Errors) > 0 {
+				return nil, fmt.Errorf("google calendar: free/busy unavailable for a calendar: %s", cal.Errors[0].Reason)
+			}
+
 			for _, b := range cal.Busy {
 				if b.End.After(b.Start) {
 					out = append(out, calendarapi.Interval{Start: b.Start.UTC(), End: b.End.UTC()})

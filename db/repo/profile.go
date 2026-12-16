@@ -39,6 +39,27 @@ func (r *Repo) DeleteUser(ctx context.Context, id int64, deleteIdentity func(con
 			return err
 		}
 
+		var connected bool
+		if err := tx.q.QueryRowContext(ctx,
+			"SELECT EXISTS (SELECT 1 FROM integration_connections WHERE user_id = $1 AND provider = 'stripe')", id,
+		).Scan(&connected); err != nil {
+			return err
+		}
+		if connected {
+			return ErrStripeConnected
+		}
+
+		var unsettled bool
+		if err := tx.q.QueryRowContext(ctx,
+			"SELECT EXISTS (SELECT 1 FROM bookings b JOIN event_types e ON e.id = b.event_type_id LEFT JOIN payments p ON p.booking_id = b.id"+
+				" WHERE e.user_id = $1 AND (b.status = 'awaiting-payment' OR p.status IN ('pending', 'expired', 'refund-due'))) ", id,
+		).Scan(&unsettled); err != nil {
+			return err
+		}
+		if unsettled {
+			return ErrUnsettledPayments
+		}
+
 		if _, err := tx.q.ExecContext(ctx,
 			"DELETE FROM bookings WHERE event_type_id IN (SELECT id FROM event_types WHERE user_id = $1)",
 			id,

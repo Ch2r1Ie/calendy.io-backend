@@ -13,6 +13,7 @@ const (
 	providerStripe = "stripe"
 
 	statusConnected = "connected"
+	statusReconnect = "reconnect"
 )
 
 var supportedProviders = []string{

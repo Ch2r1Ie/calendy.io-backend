@@ -2,6 +2,7 @@ package integrations
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -182,6 +183,10 @@ func (c *client) Refresh(ctx context.Context, grant Grant) (Grant, error) {
 	}
 
 	token, err := httpx.Refresh(ctx, c.http, c.oauth, grant.RefreshToken)
+	if errors.Is(err, httpx.ErrUnauthorized) {
+		return Grant{}, httpx.ErrUnauthorized
+	}
+
 	if err != nil || token.AccessToken == "" {
 		return Grant{}, errProvider
 	}

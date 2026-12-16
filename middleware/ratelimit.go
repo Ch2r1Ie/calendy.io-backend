@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"math"
 	"net/http"
 	"strconv"
 
@@ -48,12 +49,20 @@ func NewPerPathRateLimiter(cfg config.RateLimit) echo.MiddlewareFunc {
 		},
 		DenyHandler: func(c echo.Context, identifier string, err error) error {
 			c.Response().Header().Set("X-RateLimit-Remaining", "0")
-			c.Response().Header().Set("Retry-After", strconv.Itoa(int(1/cfg.RPS)+1))
+			c.Response().Header().Set("Retry-After", strconv.Itoa(retryAfter(cfg.RPS)))
 			return tooManyRequests(c)
 		},
 	}
 
 	return middleware.RateLimiterWithConfig(limiterConfig)
+}
+
+func retryAfter(rps float64) int {
+	if rps <= 0 {
+		return 1
+	}
+
+	return max(1, int(math.Ceil(1/rps)))
 }
 
 func tooManyRequests(c echo.Context) error {

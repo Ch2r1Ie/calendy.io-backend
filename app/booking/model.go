@@ -113,7 +113,6 @@ type BookRequest struct {
 	Location    string            `json:"location"`
 	Duration    int               `json:"duration"`
 	Occurrences int               `json:"occurrences"`
-	PassCode    string            `json:"passCode"`
 	Addons      []string          `json:"addons"`
 }
 

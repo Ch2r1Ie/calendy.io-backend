@@ -229,10 +229,6 @@ func (s *Service) book(ctx context.Context, o offer, g guest, tpl repo.TblBookin
 		return repo.TblBooking{}, false, &app.Err_SlotUnavailable
 	}
 
-	if errors.Is(err, repo.ErrPassExhausted) {
-		return repo.TblBooking{}, false, &app.Err_PassInvalid
-	}
-
 	if err != nil {
 		slog.ErrorContext(ctx, "failed to create the booking", app.ErrAttr(err), slog.Int64("host_id", o.userID), slog.Int64("event_type_id", tpl.EventTypeID))
 
@@ -285,13 +281,20 @@ func validAnswer(kind, v string) bool {
 	switch kind {
 	case repo.QuestionNumber:
 		f, err := strconv.ParseFloat(v, 64)
-		return err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) && !strings.ContainsAny(v, "xXpP_") && utf8.RuneCountInString(v) <= 30
+		return err == nil &&
+			!math.IsNaN(f) &&
+			!math.IsInf(f, 0) &&
+			!strings.ContainsAny(v, "xXpP_") &&
+			utf8.RuneCountInString(v) <= 30
+
 	case repo.QuestionURL:
 		u, err := url.Parse(v)
 		return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+
 	case repo.QuestionDate:
 		_, err := time.Parse("2006-01-02", v)
 		return err == nil
+
 	case repo.QuestionCheck:
 		return v == "Yes" || v == "No"
 	}

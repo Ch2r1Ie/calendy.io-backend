@@ -18,18 +18,12 @@ import (
 type Store interface {
 	repo.BookingRepository
 	repo.PaymentRepository
-	repo.PassLookup
 }
 
 type Payments struct {
 	Accounts    paymentAccounts
 	Gateway     stripe.Client
 	FrontendURL string
-	Passes      passEvents
-}
-
-type passEvents interface {
-	Webhook(ctx context.Context, ev stripe.Event) error
 }
 
 type Service struct {
@@ -54,10 +48,28 @@ type notifier interface {
 	SeriesCanceled(ctx context.Context, uids []string, byHost bool)
 }
 
-func NewService(schedules repo.ScheduleRepository, bookings Store, people repo.PublicProfileRepository,
-	n notifier, cal calendarSync, video meetings, pay Payments, blockers []BusyFunc, now func() time.Time) *Service {
-	return &Service{schedules: schedules, bookings: bookings, people: people, notifier: n, calendar: cal,
-		video: video, pay: pay, blockers: blockers, now: now}
+func NewService(
+	schedules repo.ScheduleRepository,
+	bookings Store,
+	people repo.PublicProfileRepository,
+	n notifier,
+	cal calendarSync,
+	video meetings,
+	pay Payments,
+	blockers []BusyFunc,
+	now func() time.Time,
+) *Service {
+	return &Service{
+		schedules: schedules,
+		bookings:  bookings,
+		people:    people,
+		notifier:  n,
+		calendar:  cal,
+		video:     video,
+		pay:       pay,
+		blockers:  blockers,
+		now:       now,
+	}
 }
 
 func (s *Service) List(ctx context.Context, userID int64, req ListRequest) (ListResponse, error) {

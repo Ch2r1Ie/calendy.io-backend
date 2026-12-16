@@ -95,6 +95,7 @@ func (s *Service) Update(ctx context.Context, userID, id int64, req UpdateReques
 	eventType.ID = id
 	eventType.UpdatedAt = s.now().UTC()
 	row, err := s.repo.UpdateEventType(ctx, eventType)
+
 	if errors.Is(err, repo.ErrNotFound) {
 		return EventType{}, &app.Err_NotFound
 	}

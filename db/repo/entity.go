@@ -104,7 +104,6 @@ type TblBooking struct {
 	SeriesTotal      int
 	Addons           []byte
 	AddonsCents      int
-	PassID           int64
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 }

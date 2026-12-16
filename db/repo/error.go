@@ -8,14 +8,15 @@ import (
 )
 
 var (
-	ErrNotFound  = errors.New("repo: not found")
-	ErrDuplicate = errors.New("repo: duplicate entry")
-	ErrLimit     = errors.New("repo: limit reached")
-	ErrInUse     = errors.New("repo: still referenced")
+	ErrNotFound          = errors.New("repo: not found")
+	ErrDuplicate         = errors.New("repo: duplicate entry")
+	ErrLimit             = errors.New("repo: limit reached")
+	ErrInUse             = errors.New("repo: still referenced")
+	ErrStripeConnected   = errors.New("repo: Stripe account is connected")
+	ErrUnsettledPayments = errors.New("repo: payments are not settled")
 
 	ErrEmailNotVerified = errors.New("repo: email not verified")
 	ErrSlotTaken        = errors.New("repo: slot taken")
-	ErrPassExhausted    = errors.New("repo: pass has no credit left")
 	ErrTimeOffOverlap   = errors.New("repo: time off overlaps another entry")
 	ErrTimeOffLimit     = errors.New("repo: time off limit reached")
 )

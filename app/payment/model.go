@@ -12,8 +12,6 @@ type Totals struct {
 	RefundDueCents   int64  `json:"refundDueCents"`
 	RefundDueCount   int    `json:"refundDueCount"`
 	PendingCount     int    `json:"pendingCount"`
-	PassCents        int64  `json:"passCents"`
-	PassCount        int    `json:"passCount"`
 }
 
 type Guest struct {

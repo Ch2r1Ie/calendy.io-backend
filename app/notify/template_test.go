@@ -105,34 +105,3 @@ func TestSeriesEmailListsEverySessionAndOneCalendarFile(t *testing.T) {
 		t.Error("guest calendar file should link each session to its own booking page")
 	}
 }
-
-func TestReminderEmailsHaveNoCalendarFileAndTheRightLinks(t *testing.T) {
-	n := notice{
-		title: "Consultation", start: time.Date(2026, 3, 2, 10, 0, 0, 0, time.UTC), end: time.Date(2026, 3, 2, 11, 0, 0, 0, time.UTC),
-		guest:           person{name: "Guest", email: "guest@example.test", zone: "Asia/Bangkok"},
-		hosts:           []person{{name: "Host", email: "host@example.test", zone: "UTC"}},
-		manageURL:       "http://localhost:3001/booking?uid=guest-token",
-		hostBookingsURL: "http://localhost:3001/bookings",
-	}
-
-	guest := guestReminder(n, "about 24 hours")
-	host := hostReminder(n, n.hosts[0], "about 24 hours")
-
-	for _, m := range []email.Message{guest, host} {
-		if len(m.Attachments) != 0 {
-			t.Errorf("reminder to %s should not attach a calendar file", m.To)
-		}
-
-		if !strings.Contains(m.Text, "about 24 hours") || strings.Contains(m.Text, "calendar file") {
-			t.Errorf("reminder text to %s: %q", m.To, m.Text)
-		}
-	}
-
-	if !strings.Contains(guest.Text, "17:00") || !strings.Contains(guest.Text, n.manageURL) {
-		t.Error("guest reminder should show the guest's local time and their manage link")
-	}
-
-	if strings.Contains(host.Text, n.manageURL) || !strings.Contains(host.Text, n.hostBookingsURL) {
-		t.Error("host reminder should link to the dashboard only")
-	}
-}

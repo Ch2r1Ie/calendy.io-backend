@@ -35,7 +35,9 @@ func New(
 }
 
 func (n *Notifier) BookingConfirmed(ctx context.Context, uid, meetingURL string) {
+
 	n.background(ctx, "booking confirmation emails not sent", func(nt notice, stamp time.Time) []email.Message {
+
 		if strings.HasPrefix(meetingURL, "https://meet.google.com/") {
 			nt.where = "Google Meet: " + meetingURL
 		}
@@ -58,37 +60,6 @@ func (n *Notifier) BookingConfirmed(ctx context.Context, uid, meetingURL string)
 
 		return out
 	}, uid)
-}
-
-func (n *Notifier) BookingReminder(ctx context.Context, uid, until string) (int, error) {
-	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
-	defer cancel()
-
-	nt, err := n.load(ctx, uid)
-	if err != nil {
-		return 0, err
-	}
-
-	out := []email.Message{guestReminder(nt, until)}
-
-	for _, g := range nt.guests {
-		out = append(out, extraGuestReminder(nt, g, until))
-	}
-
-	for _, h := range nt.hosts {
-		out = append(out, hostReminder(nt, h, until))
-	}
-
-	failed := 0
-
-	for _, m := range out {
-		if err := n.send(ctx, m); err != nil {
-			failed++
-			slog.ErrorContext(ctx, "booking reminder email not sent", slog.String("error", err.Error()))
-		}
-	}
-
-	return failed, nil
 }
 
 func (n *Notifier) BookingCanceledByHost(ctx context.Context, uid string) {
@@ -317,17 +288,4 @@ func parseGuests(raw []byte) []string {
 	}
 
 	return out
-}
-
-func (n *Notifier) PassPurchased(ctx context.Context, to, holder, offer, host, code, link string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sendTimeout)
-	defer cancel()
-
-	intro := "Thanks, " + holder + ". Your " + offer + " with " + host + " is ready."
-	rows := []row{{"Pass", offer}, {"Host", host}, {"Pass code", code}}
-	m := message(to, "Your "+offer+" with "+host, intro, rows, "Enter the pass code when you book. See what is left and book a session:", link, email.Attachment{})
-
-	if err := n.send(ctx, m); err != nil {
-		slog.ErrorContext(ctx, "pass email not sent", slog.String("error", err.Error()))
-	}
 }

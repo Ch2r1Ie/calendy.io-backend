@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -29,7 +30,7 @@ type PaymentRepository interface {
 	PaymentByBooking(ctx context.Context, bookingID int64) (TblPayment, error)
 	PaymentBySession(ctx context.Context, sessionID string) (TblPayment, error)
 	PaymentsByBookings(ctx context.Context, bookingIDs []int64) ([]TblPayment, error)
-	CompletePayment(ctx context.Context, sessionID, paymentIntentID string, now time.Time) (PaymentCompletion, error)
+	CompletePayment(ctx context.Context, sessionID, paymentIntentID string, amountCents int, currency string, now time.Time) (PaymentCompletion, error)
 	ExpirePayment(ctx context.Context, sessionID, reason string, now time.Time) (TblPayment, bool, error)
 	ExpireUnpaidBookings(ctx context.Context, reason string, now, createdBefore time.Time) (int64, error)
 	SetPaymentStatus(ctx context.Context, id int64, from, to string, now time.Time) error
@@ -73,7 +74,7 @@ func (r *Repo) PaymentsByBookings(ctx context.Context, bookingIDs []int64) ([]Tb
 	return queryAll(ctx, r.q, scanPayment, "SELECT "+paymentColumns+" FROM payments WHERE booking_id = ANY($1)", bookingIDs)
 }
 
-func (r *Repo) CompletePayment(ctx context.Context, sessionID, paymentIntentID string, now time.Time) (PaymentCompletion, error) {
+func (r *Repo) CompletePayment(ctx context.Context, sessionID, paymentIntentID string, amountCents int, currency string, now time.Time) (PaymentCompletion, error) {
 	var out PaymentCompletion
 	p, b := &out.Payment, &out.Booking
 	err := r.Transaction(ctx, func(tx *Repo) error {
@@ -94,6 +95,18 @@ func (r *Repo) CompletePayment(ctx context.Context, sessionID, paymentIntentID s
 		}
 
 		out.Updated = true
+		if amountCents != p.AmountCents || !strings.EqualFold(currency, p.Currency) {
+			if _, err := tx.q.ExecContext(ctx,
+				"UPDATE bookings SET status = $2, cancel_reason = $3, updated_at = $4 WHERE id = $1 AND status = $5",
+				p.BookingID, BookingCanceled, "Payment amount or currency did not match", now, BookingAwaitingPay,
+			); err != nil {
+				return err
+			}
+			return translate(scanPayment(tx.q.QueryRowContext(ctx,
+				"UPDATE payments SET status = 'refund-due', updated_at = $2 WHERE id = $1 RETURNING "+paymentColumns,
+				p.ID, now,
+			), p))
+		}
 		updated := tx.q.QueryRowContext(ctx,
 			"UPDATE bookings b SET status = $2, updated_at = $3 WHERE b.id = $1 AND b.status = $4 RETURNING "+bookingColumns,
 			p.BookingID, BookingAccepted, now, BookingAwaitingPay,

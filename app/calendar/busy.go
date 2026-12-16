@@ -141,10 +141,6 @@ func (s *Service) userBusy(ctx context.Context, userID int64, from, to time.Time
 
 		got, err := s.connectionBusy(ctx, p, conn, from, to)
 		if err != nil {
-			if p.failClosed {
-				return nil, true, err
-			}
-
 			failed = true
 			continue
 		}

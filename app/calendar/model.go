@@ -32,11 +32,6 @@ type CalendarSetting struct {
 	CheckConflicts bool   `json:"checkConflicts"`
 }
 
-type AppleConnectRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
-}
-
 type EventRef struct {
 	Provider   string
 	CalendarID string

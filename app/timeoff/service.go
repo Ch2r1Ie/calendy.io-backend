@@ -92,8 +92,8 @@ func (s *Service) Create(ctx context.Context, userID int64, req EntryRequest) (E
 }
 
 func (s *Service) Update(ctx context.Context, userID, id int64, req EntryRequest) (Entry, error) {
-	clean, _, ok := s.cleanEntry(req)
-	if !ok {
+	clean, today, ok := s.cleanEntry(req)
+	if !ok || clean.EndDate < today {
 		return Entry{}, &app.Err_InvalidRequest
 	}
 
@@ -144,7 +144,9 @@ func (s *Service) SetHolidays(ctx context.Context, userID int64, req HolidaysReq
 
 	for _, h := range req.Holidays {
 		name := strings.TrimSpace(h.Name)
-		if !validDate(h.Date) || h.Date < earliest || h.Date > latest ||
+		if !validDate(h.Date) ||
+			h.Date < earliest ||
+			h.Date > latest ||
 			name == "" || utf8.RuneCountInString(name) > maxHolidayNameRunes {
 			return TimeOffResponse{}, &app.Err_InvalidRequest
 		}
@@ -155,10 +157,23 @@ func (s *Service) SetHolidays(ctx context.Context, userID int64, req HolidaysReq
 		}
 
 		seen[key] = true
-		rows = append(rows, repo.TblTimeOffHoliday{Date: h.Date, Name: name, TimeZone: timeZone})
+		rows = append(rows, repo.TblTimeOffHoliday{
+			Date:     h.Date,
+			Name:     name,
+			TimeZone: timeZone,
+		})
 	}
 
-	err := s.repo.ReplaceTimeOffHolidays(ctx, userID, country, rows, req.Pick, maxHolidayRows, s.now().UTC())
+	err := s.repo.ReplaceTimeOffHolidays(
+		ctx,
+		userID,
+		country,
+		rows,
+		req.Pick,
+		maxHolidayRows,
+		s.now().UTC(),
+	)
+
 	if errors.Is(err, repo.ErrTimeOffLimit) {
 		return TimeOffResponse{}, &app.Err_InvalidRequest
 	}

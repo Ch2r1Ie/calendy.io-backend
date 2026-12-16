@@ -37,6 +37,7 @@ func NewService(users repo.UserRepository, profiles repo.ProfileRepository, acco
 }
 
 func (s *Service) CompleteOnboarding(ctx context.Context, userID int64, req OnboardingRequest) error {
+
 	name := strings.TrimSpace(req.Name)
 	if name == "" || utf8.RuneCountInString(name) > maxNameRunes {
 		return &app.Err_InvalidRequest
@@ -89,17 +90,24 @@ func (s *Service) SaveProfile(ctx context.Context, userID int64, req ProfileRequ
 	case errors.Is(err, repo.ErrNotFound):
 		return Profile{}, &app.Err_NotFound
 	case err != nil:
-		slog.ErrorContext(ctx, "failed to save the user's profile", app.ErrAttr(err), slog.Int64("user_id", userID))
+
+		slog.ErrorContext(
+			ctx, "failed to save the user's profile",
+			app.ErrAttr(err),
+			slog.Int64("user_id", userID),
+		)
 
 		return Profile{}, err
 	}
 
 	next.Email = u.Email
 	next.Picture = u.Picture
+
 	return toProfile(next), nil
 }
 
 func (s *Service) Delete(ctx context.Context, userID int64, subject string, req DeleteRequest) error {
+
 	u, err := s.currentUser(ctx, userID)
 	if err != nil {
 		return err
@@ -116,6 +124,10 @@ func (s *Service) Delete(ctx context.Context, userID int64, subject string, req 
 	})
 
 	switch {
+	case errors.Is(err, repo.ErrStripeConnected):
+		return &app.Err_StripeConnected
+	case errors.Is(err, repo.ErrUnsettledPayments):
+		return &app.Err_UnsettledPayments
 	case errors.Is(err, repo.ErrNotFound):
 		return &app.Err_NotFound
 	case err != nil:
@@ -137,7 +149,12 @@ func (s *Service) currentUser(ctx context.Context, userID int64) (repo.TblUser, 
 	}
 
 	if err != nil {
-		slog.ErrorContext(ctx, "failed to load the signed-in user", app.ErrAttr(err), slog.Int64("user_id", userID))
+
+		slog.ErrorContext(
+			ctx, "failed to load the signed-in user",
+			app.ErrAttr(err),
+			slog.Int64("user_id", userID),
+		)
 	}
 
 	return u, err

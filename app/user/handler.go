@@ -1,6 +1,7 @@
 package user
 
 import (
+	"errors"
 	"io"
 	"net/http"
 
@@ -76,6 +77,10 @@ func (h *Handler) Delete(c echo.Context) error {
 	}
 
 	if err := h.svc.Delete(ctx, userID, middleware.Subject(c), req); err != nil {
+		if errors.Is(err, &app.Err_StripeConnected) ||
+			errors.Is(err, &app.Err_UnsettledPayments) {
+			return c.JSON(http.StatusConflict, app.NewErrorResponse(err))
+		}
 		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
 	}
 
@@ -83,12 +88,15 @@ func (h *Handler) Delete(c echo.Context) error {
 }
 
 func (h *Handler) SavePhoto(c echo.Context) error {
+	ctx := c.Request().Context()
+	userID := middleware.UserID(c)
+
 	data, err := io.ReadAll(c.Request().Body)
 	if err != nil {
 		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
 	}
 
-	profile, err := h.svc.SavePhoto(c.Request().Context(), middleware.UserID(c), data)
+	profile, err := h.svc.SavePhoto(ctx, userID, data)
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
 	}
@@ -97,7 +105,10 @@ func (h *Handler) SavePhoto(c echo.Context) error {
 }
 
 func (h *Handler) RemovePhoto(c echo.Context) error {
-	profile, err := h.svc.RemovePhoto(c.Request().Context(), middleware.UserID(c))
+	ctx := c.Request().Context()
+	userID := middleware.UserID(c)
+
+	profile, err := h.svc.RemovePhoto(ctx, userID)
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
 	}

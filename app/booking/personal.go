@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"strconv"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -123,10 +122,6 @@ func (s *Service) BookUser(ctx context.Context, handle, slug string, req BookReq
 			return BookResponse{}, &app.Err_InvalidRequest
 		}
 
-		if strings.TrimSpace(req.PassCode) != "" {
-			return BookResponse{}, &app.Err_PassInvalid
-		}
-
 		if _, err := s.paymentAccount(ctx, e); err != nil {
 			return BookResponse{}, err
 		}
@@ -136,17 +131,7 @@ func (s *Service) BookUser(ctx context.Context, handle, slug string, req BookReq
 
 	now := s.now().UTC()
 
-	paidWith, err := s.passFor(ctx, u.ID, e, g.email, req.PassCode, now)
-	if err != nil {
-		return BookResponse{}, err
-	}
-
 	total := priceFor(e, minutes)
-
-	if paidWith != 0 {
-		tpl.PassID = paidWith
-		total = 0
-	}
 
 	extras, err := pickAddons(e, req.Addons)
 	if err != nil {
@@ -208,7 +193,7 @@ func (s *Service) BookUser(ctx context.Context, handle, slug string, req BookReq
 		locationURL = ""
 	}
 
-	slog.InfoContext(ctx, "booking.created", slog.Int64("booking_id", b.ID), slog.Int64("event_type_id", e.ID), slog.Int64("host_id", u.ID), slog.String("status", b.Status), slog.Int64("pass_id", b.PassID), slog.Int("addons_cents", b.AddonsCents))
+	slog.InfoContext(ctx, "booking.created", slog.Int64("booking_id", b.ID), slog.Int64("event_type_id", e.ID), slog.Int64("host_id", u.ID), slog.String("status", b.Status), slog.Int("addons_cents", b.AddonsCents))
 
 	return BookResponse{UID: b.UID, Start: b.StartAt.UTC(), End: b.EndAt.UTC(), Hosts: []string{u.Name}, LocationURL: locationURL, Status: b.Status, CheckoutURL: checkoutURL}, nil
 }

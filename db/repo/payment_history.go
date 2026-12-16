@@ -32,8 +32,6 @@ type PaymentTotals struct {
 	RefundDueCents   int64
 	RefundDueCount   int
 	PendingCount     int
-	PassCents        int64
-	PassCount        int
 }
 
 type PaymentFilter struct {
@@ -74,41 +72,7 @@ func (r *Repo) HostPayments(ctx context.Context, userID int64, f PaymentFilter) 
 }
 
 func (r *Repo) HostPaymentTotals(ctx context.Context, userID int64) ([]PaymentTotals, error) {
-	totals, err := r.bookingTotals(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-
-	type passSum struct {
-		currency string
-		cents    int64
-		count    int
-	}
-
-	sums, err := queryAll(ctx, r.q, func(s scanner, p *passSum) error { return s.Scan(&p.currency, &p.cents, &p.count) },
-		"SELECT pp.currency, COALESCE(SUM(pp.amount_cents), 0), count(*) FROM pass_payments pp JOIN passes ps ON ps.id = pp.pass_id"+
-			" WHERE ps.user_id = $1 GROUP BY pp.currency ORDER BY pp.currency",
-		userID)
-	if err != nil {
-		return nil, err
-	}
-
-	for _, p := range sums {
-		merged := false
-
-		for i := range totals {
-			if totals[i].Currency == p.currency {
-				totals[i].PassCents, totals[i].PassCount = p.cents, p.count
-				merged = true
-			}
-		}
-
-		if !merged {
-			totals = append(totals, PaymentTotals{Currency: p.currency, PassCents: p.cents, PassCount: p.count})
-		}
-	}
-
-	return totals, nil
+	return r.bookingTotals(ctx, userID)
 }
 
 func (r *Repo) bookingTotals(ctx context.Context, userID int64) ([]PaymentTotals, error) {

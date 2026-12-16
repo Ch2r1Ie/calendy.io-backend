@@ -9,7 +9,6 @@ import (
 const (
 	Google  = repo.CalendarProviderGoogle
 	Outlook = "outlook"
-	Apple   = "apple"
 )
 
 const (
@@ -31,7 +30,6 @@ const (
 
 	accessTokenMargin   = time.Minute
 	providerCallTimeout = 10 * time.Second
-	appleConnectTimeout = 25 * time.Second
 	busyCallTimeout     = 8 * time.Second
 	revokeTimeout       = 5 * time.Second
 	busyCacheTTL        = 60 * time.Second

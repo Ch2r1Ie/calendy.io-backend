@@ -5,19 +5,17 @@ import (
 )
 
 type provider struct {
-	id         string
-	client     calendarapi.Client
-	oauth      bool
-	failClosed bool
-	scopes     func([]string) bool
-	appPath    string
-	cookie     string
+	id      string
+	client  calendarapi.Client
+	oauth   bool
+	scopes  func([]string) bool
+	appPath string
+	cookie  string
 }
 
 var providerSpecs = []provider{
 	{id: Google, oauth: true, scopes: hasScopes, appPath: "/apps/google-calendar", cookie: "calendy_calendar_oauth"},
 	{id: Outlook, oauth: true, appPath: "/apps/outlook-calendar", cookie: "calendy_outlook_oauth"},
-	{id: Apple, failClosed: true, appPath: "/apps/apple-calendar"},
 }
 
 func specFor(id string) (provider, bool) {

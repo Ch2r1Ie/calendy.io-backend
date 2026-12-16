@@ -10,6 +10,7 @@ type IntegrationRepository interface {
 	IntegrationConnection(ctx context.Context, userID int64, provider string) (IntegrationConnection, error)
 	SaveIntegrationConnection(ctx context.Context, c IntegrationConnection) error
 	UpdateIntegrationCredentials(ctx context.Context, userID int64, provider string, credentials []byte, now time.Time) error
+	SetIntegrationStatus(ctx context.Context, userID int64, provider, status string, now time.Time) error
 	DeleteIntegrationConnection(ctx context.Context, userID int64, provider string) error
 	AddIntegrationMeeting(ctx context.Context, m IntegrationMeeting) error
 	IntegrationMeetings(ctx context.Context, bookingID int64) ([]IntegrationMeeting, error)
@@ -45,6 +46,13 @@ func (r *Repo) UpdateIntegrationCredentials(ctx context.Context, userID int64, p
 	return affectedOne(r.q.ExecContext(ctx,
 		"UPDATE integration_connections SET credentials_enc=$3, updated_at=$4 WHERE user_id=$1 AND provider=$2",
 		userID, provider, credentials, now,
+	))
+}
+
+func (r *Repo) SetIntegrationStatus(ctx context.Context, userID int64, provider, status string, now time.Time) error {
+	return affectedOne(r.q.ExecContext(ctx,
+		"UPDATE integration_connections SET status=$3, updated_at=$4 WHERE user_id=$1 AND provider=$2",
+		userID, provider, status, now,
 	))
 }
 

@@ -3,6 +3,7 @@ package repo
 import (
 	"cmp"
 	"context"
+	"log/slog"
 	"slices"
 	"time"
 )
@@ -218,6 +219,8 @@ func (r *Repo) TimeOffSpans(ctx context.Context, userIDs []int64, from, to time.
 		if !ok {
 			loc, err = time.LoadLocation(zone)
 			if err != nil {
+				slog.ErrorContext(ctx, "unknown time off time zone, using UTC", slog.String("error", err.Error()), slog.String("time_zone", zone))
+
 				loc = time.UTC
 			}
 

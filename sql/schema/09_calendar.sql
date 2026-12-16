@@ -1,7 +1,7 @@
 CREATE TABLE calendar_connections (
     id                bigserial PRIMARY KEY,
     user_id           bigint      NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    provider          text        NOT NULL CHECK (provider IN ('google', 'outlook', 'apple')),
+    provider          text        NOT NULL CHECK (provider IN ('google', 'outlook')),
     account_subject   text        NOT NULL CHECK (char_length(account_subject) BETWEEN 1 AND 255),
     account_email     text        NOT NULL CHECK (char_length(account_email) BETWEEN 1 AND 254),
     refresh_token_enc bytea       NOT NULL,
@@ -32,7 +32,7 @@ CREATE UNIQUE INDEX connected_calendars_destination_key ON connected_calendars (
 CREATE TABLE booking_calendar_events (
     booking_id  bigint      NOT NULL REFERENCES bookings (id) ON DELETE CASCADE,
     user_id     bigint      NOT NULL,
-    provider    text        NOT NULL CHECK (provider IN ('google', 'outlook', 'apple')),
+    provider    text        NOT NULL CHECK (provider IN ('google', 'outlook')),
     calendar_id text        NOT NULL CHECK (char_length(calendar_id) BETWEEN 1 AND 1024),
     event_id    text        NOT NULL CHECK (char_length(event_id) BETWEEN 1 AND 1024),
     created_at  timestamptz NOT NULL,

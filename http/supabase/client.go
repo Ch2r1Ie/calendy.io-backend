@@ -125,7 +125,14 @@ func (c *client) DeleteUser(ctx context.Context, userID string) error {
 }
 
 func (c *client) admin(ctx context.Context, method, userID string, result any) error {
-	r := httpx.Request{Method: method, URL: c.projectURL + adminUsersPath + url.PathEscape(userID), Bearer: c.serviceKey, Header: map[string]string{"apikey": c.serviceKey}}
+
+	r := httpx.Request{
+		Method: method,
+		URL:    c.projectURL + adminUsersPath + url.PathEscape(userID),
+		Bearer: c.serviceKey,
+		Header: map[string]string{"apikey": c.serviceKey},
+	}
+
 	err := httpx.Do(ctx, c.http, r, result)
 	switch status := httpx.Status(err); {
 	case err == nil:

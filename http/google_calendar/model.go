@@ -40,7 +40,10 @@ type freeBusyResponse struct {
 }
 
 type freeBusyCalendar struct {
-	Busy []freeBusyPeriod `json:"busy"`
+	Busy   []freeBusyPeriod `json:"busy"`
+	Errors []struct {
+		Reason string `json:"reason"`
+	} `json:"errors"`
 }
 
 type freeBusyPeriod struct {

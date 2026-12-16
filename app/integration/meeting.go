@@ -10,6 +10,7 @@ import (
 
 	"backend/app"
 	"backend/db/repo"
+	"backend/http/httpx"
 	"backend/http/integrations"
 )
 
@@ -71,6 +72,14 @@ func (s *Service) meetingToken(ctx context.Context, userID int64, provider strin
 	}
 
 	grant, err = client.Refresh(ctx, grant)
+	if errors.Is(err, httpx.ErrUnauthorized) {
+		if serr := s.repo.SetIntegrationStatus(ctx, userID, provider, statusReconnect, s.now().UTC()); serr != nil {
+			slog.ErrorContext(ctx, "failed to mark the video provider as needing reconnect", app.ErrAttr(serr), slog.Int64("user_id", userID), slog.String("provider", provider))
+		}
+
+		return nil, integrations.Grant{}, &app.Err_CalendarAuth
+	}
+
 	if err != nil {
 		return nil, integrations.Grant{}, mapError(err)
 	}
@@ -123,6 +132,13 @@ func (s *Service) CreateMeeting(ctx context.Context, bookingID, userID int64, pr
 	return created.URL, nil
 }
 
+func noRemoteMeeting(err error) bool {
+	return errors.Is(err, repo.ErrNotFound) ||
+		errors.Is(err, &app.Err_NotFound) ||
+		errors.Is(err, &app.Err_Conflict) ||
+		errors.Is(err, &app.Err_CalendarAuth)
+}
+
 func (s *Service) RemoveMeetings(ctx context.Context, bookingID int64) error {
 	rows, err := s.repo.IntegrationMeetings(ctx, bookingID)
 	if err != nil {
@@ -141,13 +157,17 @@ func (s *Service) RemoveMeetings(ctx context.Context, bookingID int64) error {
 			e = c.DeleteMeeting(ctx, grant.AccessToken, row.MeetingID)
 		}
 
+		if noRemoteMeeting(e) {
+			e = nil
+		}
+
 		if e == nil {
 			e = s.repo.DeleteIntegrationMeeting(ctx, bookingID, row.Provider)
 		}
 
 		lock.Unlock()
 
-		if e != nil && !errors.Is(e, repo.ErrNotFound) && !errors.Is(e, &app.Err_NotFound) {
+		if e != nil {
 			failed = true
 		}
 	}

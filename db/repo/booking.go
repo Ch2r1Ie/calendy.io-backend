@@ -28,7 +28,7 @@ type BookingRepository interface {
 var _ BookingRepository = (*Repo)(nil)
 
 const bookingColumns = "b.id, b.uid, b.title, b.event_type_id, b.start_at, b.end_at, b.status," +
-	" b.attendee_name, b.attendee_email, b.attendee_time_zone, b.attendee_phone, b.notes, b.answers, b.guest_emails, b.meeting_url, b.location_option, b.cancel_reason, b.series_uid, b.series_index, b.series_total, b.addons, b.addons_cents, COALESCE(b.pass_id, 0), b.created_at, b.updated_at"
+	" b.attendee_name, b.attendee_email, b.attendee_time_zone, b.attendee_phone, b.notes, b.answers, b.guest_emails, b.meeting_url, b.location_option, b.cancel_reason, b.series_uid, b.series_index, b.series_total, b.addons, b.addons_cents, b.created_at, b.updated_at"
 
 const activeHostBookings = " FROM bookings b JOIN event_types h ON h.id = b.event_type_id WHERE h.user_id = ANY($1) AND b.status <> 'canceled'"
 
@@ -145,12 +145,6 @@ func (r *Repo) AddBooking(ctx context.Context, b TblBooking, hostID int64, buffe
 			return err
 		}
 
-		if b.PassID != 0 {
-			if err := tx.passHasCredit(ctx, b.PassID, b.CreatedAt); err != nil {
-				return err
-			}
-		}
-
 		busy, err := tx.HostBusy(ctx, []int64{hostID}, b.StartAt.Add(-buffer.Before), b.EndAt.Add(buffer.After))
 		if err != nil {
 			return err
@@ -173,11 +167,11 @@ func (r *Repo) AddBooking(ctx context.Context, b TblBooking, hostID int64, buffe
 func (r *Repo) insertBooking(ctx context.Context, b *TblBooking) error {
 	if err := r.q.QueryRowContext(ctx,
 		"INSERT INTO bookings (uid, title, event_type_id, start_at, end_at, status, attendee_name, attendee_email,"+
-			" attendee_time_zone, notes, created_at, updated_at, location_option, attendee_phone, answers, guest_emails, series_uid, series_index, series_total, addons, addons_cents, pass_id)"+
-			" VALUES ($1, $2, $11, $3, $4, $5, $6, $7, $8, $9, $10, $10, COALESCE($12::jsonb, '{}'::jsonb), $13, COALESCE($14::jsonb, '[]'::jsonb), COALESCE($15::jsonb, '[]'::jsonb), $16, $17, $18, COALESCE($19::jsonb, '[]'::jsonb), $20, NULLIF($21::bigint, 0)) RETURNING id",
+			" attendee_time_zone, notes, created_at, updated_at, location_option, attendee_phone, answers, guest_emails, series_uid, series_index, series_total, addons, addons_cents)"+
+			" VALUES ($1, $2, $11, $3, $4, $5, $6, $7, $8, $9, $10, $10, COALESCE($12::jsonb, '{}'::jsonb), $13, COALESCE($14::jsonb, '[]'::jsonb), COALESCE($15::jsonb, '[]'::jsonb), $16, $17, $18, COALESCE($19::jsonb, '[]'::jsonb), $20) RETURNING id",
 		b.UID, b.Title, b.StartAt, b.EndAt, b.Status, b.AttendeeName, b.AttendeeEmail,
 		b.AttendeeTimeZone, b.Notes, b.CreatedAt, b.EventTypeID, b.LocationOption, b.AttendeePhone, b.Answers, b.GuestEmails,
-		b.SeriesUID, b.SeriesIndex, b.SeriesTotal, b.Addons, b.AddonsCents, b.PassID,
+		b.SeriesUID, b.SeriesIndex, b.SeriesTotal, b.Addons, b.AddonsCents,
 	).Scan(&b.ID); err != nil {
 		return err
 	}
@@ -279,12 +273,12 @@ func scanBookingHost(s scanner, h *BookingHost) error {
 
 func scanBooking(s scanner, b *TblBooking) error {
 	return s.Scan(&b.ID, &b.UID, &b.Title, &b.EventTypeID, &b.StartAt, &b.EndAt, &b.Status,
-		&b.AttendeeName, &b.AttendeeEmail, &b.AttendeeTimeZone, &b.AttendeePhone, &b.Notes, &b.Answers, &b.GuestEmails, &b.MeetingURL, &b.LocationOption, &b.CancelReason, &b.SeriesUID, &b.SeriesIndex, &b.SeriesTotal, &b.Addons, &b.AddonsCents, &b.PassID, &b.CreatedAt, &b.UpdatedAt)
+		&b.AttendeeName, &b.AttendeeEmail, &b.AttendeeTimeZone, &b.AttendeePhone, &b.Notes, &b.Answers, &b.GuestEmails, &b.MeetingURL, &b.LocationOption, &b.CancelReason, &b.SeriesUID, &b.SeriesIndex, &b.SeriesTotal, &b.Addons, &b.AddonsCents, &b.CreatedAt, &b.UpdatedAt)
 }
 
 func scanBookingView(s scanner, v *BookingView) error {
 	b := &v.Booking
 	return s.Scan(&b.ID, &b.UID, &b.Title, &b.EventTypeID, &b.StartAt, &b.EndAt, &b.Status,
-		&b.AttendeeName, &b.AttendeeEmail, &b.AttendeeTimeZone, &b.AttendeePhone, &b.Notes, &b.Answers, &b.GuestEmails, &b.MeetingURL, &b.LocationOption, &b.CancelReason, &b.SeriesUID, &b.SeriesIndex, &b.SeriesTotal, &b.Addons, &b.AddonsCents, &b.PassID, &b.CreatedAt, &b.UpdatedAt,
+		&b.AttendeeName, &b.AttendeeEmail, &b.AttendeeTimeZone, &b.AttendeePhone, &b.Notes, &b.Answers, &b.GuestEmails, &b.MeetingURL, &b.LocationOption, &b.CancelReason, &b.SeriesUID, &b.SeriesIndex, &b.SeriesTotal, &b.Addons, &b.AddonsCents, &b.CreatedAt, &b.UpdatedAt,
 		&v.LinkSlug, &v.Location, &v.LocationAddress, &v.LocationURL, &v.HostHandle, &v.ConfirmationTitle, &v.ConfirmationMessage)
 }

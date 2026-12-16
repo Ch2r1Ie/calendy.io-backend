@@ -29,11 +29,13 @@ func (g *fakeGateway) Refund(_ context.Context, _, intent string) error {
 
 type fakePayments struct {
 	Store
-	payment repo.TblPayment
-	found   bool
-	result  repo.PaymentCompletion
-	set     []string
-	due     []repo.TblPayment
+	payment  repo.TblPayment
+	found    bool
+	result   repo.PaymentCompletion
+	amount   int
+	currency string
+	set      []string
+	due      []repo.TblPayment
 }
 
 func (f *fakePayments) PaymentByBooking(context.Context, int64) (repo.TblPayment, error) {
@@ -48,7 +50,8 @@ func (f *fakePayments) BookingHosts(context.Context, []int64) ([]repo.BookingHos
 	return nil, errors.New("not needed here")
 }
 
-func (f *fakePayments) CompletePayment(context.Context, string, string, time.Time) (repo.PaymentCompletion, error) {
+func (f *fakePayments) CompletePayment(_ context.Context, _, _ string, amount int, currency string, _ time.Time) (repo.PaymentCompletion, error) {
+	f.amount, f.currency = amount, currency
 	return f.result, nil
 }
 
@@ -79,6 +82,21 @@ func TestLatePaymentIsRefunded(t *testing.T) {
 
 	if len(f.set) != 1 || f.set[0] != paymentRefundDue+">"+paymentRefunded {
 		t.Errorf("status changes: %v", f.set)
+	}
+}
+
+func TestMismatchedPaymentIsRefunded(t *testing.T) {
+	due := repo.TblPayment{ID: 4, BookingID: 8, Status: paymentRefundDue, PaymentIntentID: "pi_1"}
+	f := &fakePayments{result: repo.PaymentCompletion{Payment: due, Updated: true}}
+	g := &fakeGateway{}
+	payment := repo.TblPayment{ID: 4, AmountCents: 5000, Currency: "usd"}
+	state := stripe.CheckoutState{PaymentIntentID: "pi_1", AmountCents: 4000, Currency: "eur"}
+	got, err := refundService(f, g).completePayment(context.Background(), payment, state, time.Now())
+	if err != nil || got.Status != paymentRefunded || len(g.refunded) != 1 {
+		t.Fatalf("mismatch refund: %+v, %v, refunded %v", got, err, g.refunded)
+	}
+	if f.amount != 4000 || f.currency != "eur" {
+		t.Fatalf("Stripe amount and currency were not passed to the repository: %d %q", f.amount, f.currency)
 	}
 }
 

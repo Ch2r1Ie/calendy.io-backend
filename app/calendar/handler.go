@@ -123,18 +123,3 @@ func (h *Handler) Disconnect(c echo.Context) error {
 
 	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(struct{}{}))
 }
-
-func (h *Handler) ConnectApple(c echo.Context) error {
-	var req AppleConnectRequest
-
-	if err := c.Bind(&req); err != nil {
-		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
-	}
-
-	resp, err := h.svc.ConnectApple(c.Request().Context(), middleware.UserID(c), req)
-	if err != nil {
-		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
-	}
-
-	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(resp))
-}

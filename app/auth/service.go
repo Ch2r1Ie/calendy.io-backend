@@ -3,6 +3,7 @@ package auth
 import (
 	"backend/app"
 	"context"
+	"errors"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -27,6 +28,10 @@ func NewService(
 func (s *Service) Session(ctx context.Context, userID int64, pending, verified bool) (SessionResponse, error) {
 
 	u, err := s.users.User(ctx, userID)
+	if errors.Is(err, repo.ErrNotFound) {
+		return SessionResponse{}, &app.Err_Unauthorized
+	}
+
 	if err != nil {
 
 		slog.ErrorContext(

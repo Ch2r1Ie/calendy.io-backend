@@ -89,7 +89,7 @@ func (s *Service) Bookings(ctx context.Context, userID int64, req Request) (Resp
 		Unit:         unit,
 		TimeZone:     zone,
 		Totals:       toTotals(totals, upcoming),
-		Previous:     toTotals(previous, upcoming),
+		Previous:     toTotals(previous, 0),
 		Trend:        fillTrend(rows, from, to, loc, unit),
 		PopularLinks: make([]Link, 0, len(links)),
 		TopGuests:    make([]Guest, 0, len(guests)),

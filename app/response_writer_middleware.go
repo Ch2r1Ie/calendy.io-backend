@@ -8,8 +8,6 @@ import (
 	"net/http"
 
 	"github.com/labstack/echo/v4"
-
-	"backend/serror"
 )
 
 type Writer struct {
@@ -30,9 +28,7 @@ func (w *Writer) Write(b []byte) (int, error) {
 			slog.Debug(err.Error())
 		}
 
-		msg, attrs := serror.DecodeMessage(resp.Message)
-
-		attrs = append(attrs, slog.Int("status-code", w.statusCode))
+		attrs := []slog.Attr{slog.Int("status-code", w.statusCode)}
 
 		for k, v := range w.meta {
 			attrs = append(attrs, slog.String(k, v))
@@ -48,14 +44,8 @@ func (w *Writer) Write(b []byte) (int, error) {
 			level = slog.LevelError
 		}
 
-		if msg != "" {
-			slog.LogAttrs(context.Background(), level, msg, attrs...)
-		}
-
-		if resp.Message != msg {
-			var out bytes.Buffer
-			json.HTMLEscape(&out, []byte(resp.Message))
-			b = bytes.Replace(b, out.Bytes(), []byte(msg), 1)
+		if resp.Message != "" {
+			slog.LogAttrs(context.Background(), level, resp.Message, attrs...)
 		}
 	}
 
