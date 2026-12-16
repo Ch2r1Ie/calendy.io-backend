@@ -131,7 +131,14 @@ func parseGuest(req BookRequest, questions []repo.Question) (guest, error) {
 			}
 
 			g.guests = list
-		case repo.QuestionShort, repo.QuestionLong, repo.QuestionNumber, repo.QuestionURL, repo.QuestionDate, repo.QuestionCheck:
+		case
+			repo.QuestionShort,
+			repo.QuestionLong,
+			repo.QuestionNumber,
+			repo.QuestionURL,
+			repo.QuestionDate,
+			repo.QuestionCheck:
+
 			if q.Hidden {
 				continue
 			}

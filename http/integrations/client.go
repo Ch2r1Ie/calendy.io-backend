@@ -157,13 +157,7 @@ func (c *client) exchangeToken(ctx context.Context, code, verifier string) (*oau
 }
 
 func (c *client) loadProfile(ctx context.Context, grant *Grant) error {
-	var account struct {
-		ID          string `json:"id"`
-		Email       string `json:"email"`
-		Mail        string `json:"mail"`
-		Principal   string `json:"userPrincipalName"`
-		DisplayName string `json:"displayName"`
-	}
+	var account accountProfile
 
 	request := httpx.Request{Method: http.MethodGet, URL: c.provider.ProfileURL, Bearer: grant.AccessToken}
 	if err := httpx.Do(ctx, c.http, request, &account); err != nil {

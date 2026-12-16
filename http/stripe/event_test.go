@@ -9,10 +9,10 @@ import (
 	"time"
 )
 
-func TestVerifyInvoiceEvent(t *testing.T) {
+func TestVerifyCheckoutEvent(t *testing.T) {
 	c := &client{webhookSecret: "whsec_test"}
 	now := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
-	payload := []byte(`{"id":"evt_1","type":"invoice.paid","account":"acct_1","data":{"object":{"id":"in_9","subscription":"sub_7","amount_paid":9000,"currency":"usd","payment_intent":"pi_3","billing_reason":"subscription_cycle","lines":{"data":[{"period":{"start":1775001600,"end":1777593600}}]}}}}`)
+	payload := []byte(`{"id":"evt_1","type":"checkout.session.completed","account":"acct_1","data":{"object":{"id":"cs_9"}}}`)
 
 	ts := strconv.FormatInt(now.Unix(), 10)
 	mac := hmac.New(sha256.New, []byte("whsec_test"))
@@ -24,11 +24,7 @@ func TestVerifyInvoiceEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if ev.Type != EventInvoicePaid || ev.InvoiceID != "in_9" || ev.SubscriptionID != "sub_7" || ev.AmountPaidCents != 9000 || ev.PaymentIntentID != "pi_3" || ev.BillingReason != "subscription_cycle" {
+	if ev.ID != "evt_1" || ev.Type != EventCheckoutCompleted || ev.Account != "acct_1" || ev.ObjectID != "cs_9" {
 		t.Errorf("event: %+v", ev)
-	}
-
-	if ev.PeriodStart.Unix() != 1775001600 || ev.PeriodEnd.Unix() != 1777593600 {
-		t.Errorf("period: %v - %v", ev.PeriodStart, ev.PeriodEnd)
 	}
 }

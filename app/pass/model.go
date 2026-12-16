@@ -4,7 +4,6 @@ import "time"
 
 type Offer struct {
 	ID          string    `json:"id"`
-	Kind        string    `json:"kind"`
 	Name        string    `json:"name"`
 	Description string    `json:"description"`
 	Credits     int       `json:"credits"`
@@ -17,7 +16,6 @@ type Offer struct {
 }
 
 type OfferRequest struct {
-	Kind        string   `json:"kind"`
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
 	Credits     int      `json:"credits"`
@@ -33,20 +31,17 @@ type OffersResponse struct {
 }
 
 type HostPass struct {
-	ID                 string     `json:"id"`
-	OfferName          string     `json:"offerName"`
-	Kind               string     `json:"kind"`
-	HolderName         string     `json:"holderName"`
-	HolderEmail        string     `json:"holderEmail"`
-	Status             string     `json:"status"`
-	Credits            int        `json:"credits"`
-	Used               int        `json:"used"`
-	PriceCents         int        `json:"priceCents"`
-	Currency           string     `json:"currency"`
-	ExpiresAt          *time.Time `json:"expiresAt"`
-	PeriodEnd          *time.Time `json:"periodEnd"`
-	CancelsAtPeriodEnd bool       `json:"cancelAtPeriodEnd"`
-	CreatedAt          time.Time  `json:"createdAt"`
+	ID          string     `json:"id"`
+	OfferName   string     `json:"offerName"`
+	HolderName  string     `json:"holderName"`
+	HolderEmail string     `json:"holderEmail"`
+	Status      string     `json:"status"`
+	Credits     int        `json:"credits"`
+	Used        int        `json:"used"`
+	PriceCents  int        `json:"priceCents"`
+	Currency    string     `json:"currency"`
+	ExpiresAt   *time.Time `json:"expiresAt"`
+	CreatedAt   time.Time  `json:"createdAt"`
 }
 
 type HostPassesResponse struct {
@@ -55,7 +50,6 @@ type HostPassesResponse struct {
 
 type PublicOffer struct {
 	ID          string `json:"id"`
-	Kind        string `json:"kind"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Credits     int    `json:"credits"`
@@ -91,22 +85,19 @@ type PassSession struct {
 }
 
 type PassInfo struct {
-	Code              string        `json:"code"`
-	Kind              string        `json:"kind"`
-	Name              string        `json:"name"`
-	HostName          string        `json:"hostName"`
-	HostHandle        string        `json:"hostHandle"`
-	HolderName        string        `json:"holderName"`
-	Status            string        `json:"status"`
-	Credits           int           `json:"credits"`
-	Used              int           `json:"used"`
-	Left              int           `json:"left"`
-	PriceCents        int           `json:"priceCents"`
-	Currency          string        `json:"currency"`
-	ExpiresAt         *time.Time    `json:"expiresAt"`
-	PeriodEnd         *time.Time    `json:"periodEnd"`
-	CancelAtPeriodEnd bool          `json:"cancelAtPeriodEnd"`
-	CheckoutURL       string        `json:"checkoutUrl"`
-	Links             []PassLink    `json:"links"`
-	Sessions          []PassSession `json:"sessions"`
+	Code        string        `json:"code"`
+	Name        string        `json:"name"`
+	HostName    string        `json:"hostName"`
+	HostHandle  string        `json:"hostHandle"`
+	HolderName  string        `json:"holderName"`
+	Status      string        `json:"status"`
+	Credits     int           `json:"credits"`
+	Used        int           `json:"used"`
+	Left        int           `json:"left"`
+	PriceCents  int           `json:"priceCents"`
+	Currency    string        `json:"currency"`
+	ExpiresAt   *time.Time    `json:"expiresAt"`
+	CheckoutURL string        `json:"checkoutUrl"`
+	Links       []PassLink    `json:"links"`
+	Sessions    []PassSession `json:"sessions"`
 }

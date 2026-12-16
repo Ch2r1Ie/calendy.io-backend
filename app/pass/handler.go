@@ -117,12 +117,3 @@ func (h *Handler) Info(c echo.Context) error {
 
 	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(resp))
 }
-
-func (h *Handler) Cancel(c echo.Context) error {
-	resp, err := h.svc.Cancel(c.Request().Context(), c.Param("code"))
-	if err != nil {
-		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
-	}
-
-	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(resp))
-}

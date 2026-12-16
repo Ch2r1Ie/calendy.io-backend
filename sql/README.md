@@ -13,7 +13,7 @@ The schema is split by domain into `sql/schema/`, one file per domain. Files are
 | `09_calendar.sql` | Calendar connections and booking events | `calendar_connections`, `connected_calendars`, `booking_calendar_events` | `app/calendar`, `db/repo/calendar.go` |
 | `10_integration.sql` | External provider credentials | `integration_connections`, `integration_meetings` | `db/repo/integration.go` |
 | `11_payment.sql` | Stripe payments for paid booking links | `payments` | `app/booking` (payment.go), `app/payment`, `db/repo/payment.go`, `db/repo/payment_history.go` |
-| `13_pass.sql` | Packages and memberships a host sells, the passes guests buy, their payments (and `bookings.pass_id`, which references passes) | `offers`, `passes`, `pass_payments` | `app/pass`, `app/booking` (pricing.go), `db/repo/pass.go` |
+| `13_pass.sql` | Packages a host sells, the passes guests buy, their payments (and `bookings.pass_id`, which references passes) | `offers`, `passes`, `pass_payments` | `app/pass`, `app/booking` (pricing.go), `db/repo/pass.go` |
 
 `03`, `06` and `12` are intentionally missing: `03` held the old auth tables (removed when sign-in moved to Supabase), `06` held teams and `12` held discount codes (both removed). Do not reuse them. The next free number is `14`.
 
@@ -40,6 +40,8 @@ docker run --rm -d --name calendy-db -e POSTGRES_PASSWORD=x -p 5433:5432 \
   -v "$PWD/sql/schema:/docker-entrypoint-initdb.d:ro" postgres:17
 docker rm -f calendy-db
 ```
+
+With that database up, the Postgres checks in `db/repo` (`pass_payment_pg_test.go`) run against it: `CALENDY_TEST_DSN='postgres://postgres:x@localhost:5433/postgres?sslmode=disable' go test ./db/repo/`. Without the variable they are skipped.
 
 ## Repo files that read bookings
 

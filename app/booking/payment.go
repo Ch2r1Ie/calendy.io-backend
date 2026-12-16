@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"backend/app"
@@ -161,6 +162,10 @@ func (s *Service) completePayment(ctx context.Context, p repo.TblPayment, state 
 		return p, &app.Err_PaymentFailed
 	}
 
+	if state.AmountCents != p.AmountCents || !strings.EqualFold(state.Currency, p.Currency) {
+		slog.ErrorContext(ctx, "the amount Stripe took differs from the amount of the booking payment", slog.String("error", "amount mismatch"), slog.Int64("payment_id", p.ID), slog.Int64("booking_id", p.BookingID), slog.Int("expected_cents", p.AmountCents), slog.Int("paid_cents", state.AmountCents))
+	}
+
 	result, err := s.bookings.CompletePayment(ctx, p.CheckoutSessionID, state.PaymentIntentID, now)
 	if err != nil {
 		slog.ErrorContext(ctx, "failed to confirm the booking after payment", app.ErrAttr(err), slog.Int64("payment_id", p.ID), slog.Int64("booking_id", p.BookingID))
@@ -216,8 +221,6 @@ func (s *Service) Webhook(ctx context.Context, payload []byte, signature string)
 
 	switch ev.Type {
 	case stripe.EventCheckoutCompleted, stripe.EventCheckoutExpired, stripe.EventAsyncPaymentPaid:
-	case stripe.EventInvoicePaid, stripe.EventSubDeleted:
-		return false, s.passEvent(ctx, ev)
 	default:
 		return false, nil
 	}
@@ -262,6 +265,54 @@ func (s *Service) paymentFor(ctx context.Context, bookingID int64) (repo.TblPaym
 	}
 
 	return p, true, nil
+}
+
+// RetryRefunds refunds the payments that were taken for a booking that could not be confirmed and whose refund did
+// not go through yet. It returns how many were refunded. The refund is idempotent, so running it on several servers
+// at once is safe.
+func (s *Service) RetryRefunds(ctx context.Context) int {
+	if s.pay.Gateway == nil {
+		return 0
+	}
+
+	due, err := s.bookings.RefundDuePayments(ctx, s.now().UTC().Add(-refundRetryAfter), refundRetryBatch)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to list the payments waiting for a refund", app.ErrAttr(err))
+
+		return 0
+	}
+
+	refunded := 0
+
+	for _, p := range due {
+		if ctx.Err() != nil {
+			break
+		}
+
+		if _, err := s.returnMoney(ctx, p); err != nil {
+			slog.ErrorContext(ctx, "refund retry failed, will try again", app.ErrAttr(err), slog.Int64("booking_id", p.BookingID), slog.Int64("payment_id", p.ID))
+			continue
+		}
+
+		refunded++
+	}
+
+	if refunded > 0 {
+		slog.InfoContext(ctx, "booking.refunds_retried", slog.Int("refunded", refunded), slog.Int("waiting", len(due)-refunded))
+	}
+
+	return refunded
+}
+
+func (s *Service) retryRefund(ctx context.Context, bookingID int64) {
+	p, ok, err := s.paymentFor(ctx, bookingID)
+	if err != nil || !ok || p.Status != paymentRefundDue {
+		return
+	}
+
+	if _, err := s.settle(ctx, p); err != nil {
+		slog.ErrorContext(ctx, "failed to retry the refund of the guest's payment", app.ErrAttr(err), slog.Int64("booking_id", bookingID), slog.Int64("payment_id", p.ID))
+	}
 }
 
 func (s *Service) releaseOnCancel(ctx context.Context, b repo.TblBooking) {
@@ -318,12 +369,7 @@ func (s *Service) returnMoney(ctx context.Context, p repo.TblPayment) (repo.TblP
 }
 
 func toPaymentInfo(p repo.TblPayment, withCheckout bool) *PaymentInfo {
-	status := p.Status
-	if status == paymentRefundDue {
-		status = paymentPaid
-	}
-
-	out := &PaymentInfo{Status: status, AmountCents: p.AmountCents, Currency: p.Currency}
+	out := &PaymentInfo{Status: p.Status, AmountCents: p.AmountCents, Currency: p.Currency}
 
 	if withCheckout && p.Status == paymentPending {
 		out.CheckoutURL = p.CheckoutURL

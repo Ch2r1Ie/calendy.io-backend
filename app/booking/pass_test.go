@@ -24,7 +24,7 @@ func TestPassFor(t *testing.T) {
 	link := repo.TblEventType{ID: 7}
 
 	pass := func(mod func(*repo.PassView)) repo.PassView {
-		v := repo.PassView{TblPass: repo.TblPass{ID: 5, UserID: 1, Kind: repo.OfferPackage, Credits: 3, Status: repo.PassActive, HolderEmail: "Guest@Example.com", EventTypeIDs: []byte("[]")}, Used: 1}
+		v := repo.PassView{TblPass: repo.TblPass{ID: 5, UserID: 1, Credits: 3, Status: repo.PassActive, HolderEmail: "Guest@Example.com", EventTypeIDs: []byte("[]")}, Used: 1}
 		if mod != nil {
 			mod(&v)
 		}
@@ -51,8 +51,6 @@ func TestPassFor(t *testing.T) {
 		{name: "package expired", raw: "ABC", view: pass(func(v *repo.PassView) { v.ExpiresAt = &earlier }), email: "guest@example.com", bad: true},
 		{name: "package still in date", raw: "ABC", view: pass(func(v *repo.PassView) { v.ExpiresAt = &later }), email: "guest@example.com", id: 5},
 		{name: "other link only", raw: "ABC", view: pass(func(v *repo.PassView) { v.EventTypeIDs = []byte("[9]") }), email: "guest@example.com", bad: true},
-		{name: "membership month over", raw: "ABC", view: pass(func(v *repo.PassView) { v.Kind, v.PeriodEnd = repo.OfferMembership, &earlier }), email: "guest@example.com", bad: true},
-		{name: "membership paid month", raw: "ABC", view: pass(func(v *repo.PassView) { v.Kind, v.PeriodEnd = repo.OfferMembership, &later }), email: "guest@example.com", id: 5},
 	} {
 		s := &Service{bookings: fakePasses{view: c.view, err: c.err}}
 

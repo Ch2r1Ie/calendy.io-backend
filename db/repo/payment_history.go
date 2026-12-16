@@ -29,6 +29,8 @@ type PaymentTotals struct {
 	OutstandingCents int64
 	PaidCount        int
 	RefundedCount    int
+	RefundDueCents   int64
+	RefundDueCount   int
 	PendingCount     int
 	PassCents        int64
 	PassCount        int
@@ -115,7 +117,8 @@ func (r *Repo) bookingTotals(ctx context.Context, userID int64) ([]PaymentTotals
 			" COALESCE(SUM(p.amount_cents) FILTER (WHERE p.status = 'paid'), 0),"+
 			" COALESCE(SUM(p.amount_cents) FILTER (WHERE p.status = 'refunded'), 0),"+
 			" COALESCE(SUM(p.amount_cents) FILTER (WHERE p.status = 'pending'), 0),"+
-			" count(*) FILTER (WHERE p.status = 'paid'), count(*) FILTER (WHERE p.status = 'refunded'), count(*) FILTER (WHERE p.status = 'pending')"+
+			" COALESCE(SUM(p.amount_cents) FILTER (WHERE p.status = 'refund-due'), 0),"+
+			" count(*) FILTER (WHERE p.status = 'paid'), count(*) FILTER (WHERE p.status = 'refunded'), count(*) FILTER (WHERE p.status = 'pending'), count(*) FILTER (WHERE p.status = 'refund-due')"+
 			hostPaymentFrom+" GROUP BY p.currency ORDER BY p.currency",
 		userID,
 	)
@@ -127,5 +130,5 @@ func scanPaymentRow(s scanner, p *PaymentRow) error {
 }
 
 func scanPaymentTotals(s scanner, t *PaymentTotals) error {
-	return s.Scan(&t.Currency, &t.ReceivedCents, &t.RefundedCents, &t.OutstandingCents, &t.PaidCount, &t.RefundedCount, &t.PendingCount)
+	return s.Scan(&t.Currency, &t.ReceivedCents, &t.RefundedCents, &t.OutstandingCents, &t.RefundDueCents, &t.PaidCount, &t.RefundedCount, &t.PendingCount, &t.RefundDueCount)
 }

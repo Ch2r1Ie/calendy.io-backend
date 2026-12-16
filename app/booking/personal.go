@@ -93,11 +93,6 @@ func (s *Service) BookUser(ctx context.Context, handle, slug string, req BookReq
 		return BookResponse{}, err
 	}
 
-	account, err := s.paymentAccount(ctx, e)
-	if err != nil {
-		return BookResponse{}, err
-	}
-
 	selected, err := s.chooseLocation(ctx, u.ID, e, req.Location)
 	if err != nil {
 		return BookResponse{}, err
@@ -130,6 +125,10 @@ func (s *Service) BookUser(ctx context.Context, handle, slug string, req BookReq
 
 		if strings.TrimSpace(req.PassCode) != "" {
 			return BookResponse{}, &app.Err_PassInvalid
+		}
+
+		if _, err := s.paymentAccount(ctx, e); err != nil {
+			return BookResponse{}, err
 		}
 
 		return s.bookUserSeries(ctx, u, e, o, g, tpl, selected, req.Occurrences)
@@ -165,8 +164,13 @@ func (s *Service) BookUser(ctx context.Context, handle, slug string, req BookReq
 		tpl.Addons, tpl.AddonsCents = encoded, repo.AddonsTotal(extras)
 	}
 
-	if total+tpl.AddonsCents == 0 {
-		account = ""
+	account := ""
+
+	if total+tpl.AddonsCents > 0 {
+		account, err = s.paymentAccount(ctx, e)
+		if err != nil {
+			return BookResponse{}, err
+		}
 	}
 
 	if account != "" {

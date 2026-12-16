@@ -154,9 +154,9 @@ func (s *Service) HostPasses(ctx context.Context, userID int64) (HostPassesRespo
 
 	for _, p := range rows {
 		out.Passes = append(out.Passes, HostPass{
-			ID: strconv.FormatInt(p.ID, 10), OfferName: p.OfferName, Kind: p.Kind, HolderName: p.HolderName, HolderEmail: p.HolderEmail,
+			ID: strconv.FormatInt(p.ID, 10), OfferName: p.OfferName, HolderName: p.HolderName, HolderEmail: p.HolderEmail,
 			Status: p.Status, Credits: p.Credits, Used: p.Used, PriceCents: p.PriceCents, Currency: p.Currency, ExpiresAt: p.ExpiresAt,
-			PeriodEnd: p.PeriodEnd, CancelsAtPeriodEnd: p.CancelAtPeriodEnd, CreatedAt: p.CreatedAt,
+			CreatedAt: p.CreatedAt,
 		})
 	}
 
@@ -173,15 +173,11 @@ func (s *Service) build(ctx context.Context, userID int64, req OfferRequest) (re
 		return repo.TblOffer{}, &app.Err_InvalidRequest
 	}
 
-	if req.Kind != repo.OfferPackage && req.Kind != repo.OfferMembership {
-		return repo.TblOffer{}, &app.Err_InvalidRequest
-	}
-
 	if req.Credits < 1 || req.Credits > maxCredits || req.PriceCents < minimum || req.PriceCents > maxPriceCents {
 		return repo.TblOffer{}, &app.Err_InvalidRequest
 	}
 
-	if req.ValidDays < 0 || req.ValidDays > maxValidDays || (req.Kind == repo.OfferMembership && req.ValidDays != 0) {
+	if req.ValidDays < 0 || req.ValidDays > maxValidDays {
 		return repo.TblOffer{}, &app.Err_InvalidRequest
 	}
 
@@ -191,7 +187,7 @@ func (s *Service) build(ctx context.Context, userID int64, req OfferRequest) (re
 	}
 
 	return repo.TblOffer{
-		UserID: userID, Kind: req.Kind, Name: name, Description: desc, Credits: req.Credits, PriceCents: req.PriceCents,
+		UserID: userID, Name: name, Description: desc, Credits: req.Credits, PriceCents: req.PriceCents,
 		Currency: currency, ValidDays: req.ValidDays, EventTypeIDs: repo.EncodeLinkIDs(links), Active: req.Active == nil || *req.Active,
 	}, nil
 }
@@ -290,7 +286,7 @@ func (s *Service) LinkOffers(ctx context.Context, handle, slug string) (PublicOf
 	for _, o := range rows {
 		if o.AppliesTo(e.ID) {
 			out.Offers = append(out.Offers, PublicOffer{
-				ID: strconv.FormatInt(o.ID, 10), Kind: o.Kind, Name: o.Name, Description: o.Description, Credits: o.Credits,
+				ID: strconv.FormatInt(o.ID, 10), Name: o.Name, Description: o.Description, Credits: o.Credits,
 				PriceCents: o.PriceCents, Currency: o.Currency, ValidDays: o.ValidDays,
 			})
 		}
@@ -353,16 +349,15 @@ func (s *Service) Buy(ctx context.Context, handle string, offerID int64, req Buy
 		SuccessURL:  page + "&payment=done",
 		CancelURL:   page + "&payment=canceled",
 		ExpiresAt:   now.Add(checkoutTTL),
-		Monthly:     o.Kind == repo.OfferMembership,
 		Methods:     []string{"card"},
 	})
 	if err != nil {
-		slog.ErrorContext(ctx, "failed to start the pass checkout session", app.ErrAttr(err), slog.Int64("host_id", u.ID), slog.Int64("offer_id", o.ID), slog.String("kind", o.Kind), slog.Int("amount_cents", o.PriceCents))
+		slog.ErrorContext(ctx, "failed to start the pass checkout session", app.ErrAttr(err), slog.Int64("host_id", u.ID), slog.Int64("offer_id", o.ID), slog.Int("amount_cents", o.PriceCents))
 		return BuyResponse{}, &app.Err_PaymentFailed
 	}
 
 	_, err = s.repo.AddPass(ctx, repo.TblPass{
-		UserID: u.ID, OfferID: o.ID, Kind: o.Kind, OfferName: o.Name, Credits: o.Credits, PriceCents: o.PriceCents, Currency: o.Currency,
+		UserID: u.ID, OfferID: o.ID, OfferName: o.Name, Credits: o.Credits, PriceCents: o.PriceCents, Currency: o.Currency, ValidDays: o.ValidDays,
 		EventTypeIDs: o.EventTypeIDs, Code: code, HolderName: name, HolderEmail: addr.Address, Status: repo.PassPending,
 		StripeAccountID: account, CheckoutSessionID: checkout.SessionID, CheckoutURL: checkout.URL, CreatedAt: now,
 	})
@@ -374,7 +369,7 @@ func (s *Service) Buy(ctx context.Context, handle string, offerID int64, req Buy
 		return BuyResponse{}, err
 	}
 
-	slog.InfoContext(ctx, "pass.checkout_started", slog.Int64("host_id", u.ID), slog.Int64("offer_id", o.ID), slog.String("kind", o.Kind), slog.Int("amount_cents", o.PriceCents))
+	slog.InfoContext(ctx, "pass.checkout_started", slog.Int64("host_id", u.ID), slog.Int64("offer_id", o.ID), slog.Int("amount_cents", o.PriceCents))
 
 	return BuyResponse{Code: code, CheckoutURL: checkout.URL}, nil
 }
@@ -413,23 +408,20 @@ func (s *Service) Info(ctx context.Context, code string) (PassInfo, error) {
 	}
 
 	out := PassInfo{
-		Code:              p.Code,
-		Kind:              p.Kind,
-		Name:              p.OfferName,
-		HostName:          host.Name,
-		HostHandle:        host.Handle,
-		HolderName:        p.HolderName,
-		Status:            p.Status,
-		Credits:           p.Credits,
-		Used:              p.Used,
-		Left:              p.Left(),
-		PriceCents:        p.PriceCents,
-		Currency:          p.Currency,
-		ExpiresAt:         p.ExpiresAt,
-		PeriodEnd:         p.PeriodEnd,
-		CancelAtPeriodEnd: p.CancelAtPeriodEnd,
-		Links:             []PassLink{},
-		Sessions:          []PassSession{},
+		Code:       p.Code,
+		Name:       p.OfferName,
+		HostName:   host.Name,
+		HostHandle: host.Handle,
+		HolderName: p.HolderName,
+		Status:     p.Status,
+		Credits:    p.Credits,
+		Used:       p.Used,
+		Left:       p.Left(),
+		PriceCents: p.PriceCents,
+		Currency:   p.Currency,
+		ExpiresAt:  p.ExpiresAt,
+		Links:      []PassLink{},
+		Sessions:   []PassSession{},
 	}
 
 	if p.Status == repo.PassPending {
@@ -486,32 +478,6 @@ func (s *Service) byCode(ctx context.Context, raw string) (repo.PassView, error)
 	return p, err
 }
 
-func (s *Service) Cancel(ctx context.Context, code string) (PassInfo, error) {
-	p, err := s.byCode(ctx, code)
-	if err != nil {
-		return PassInfo{}, err
-	}
-
-	if p.Kind != repo.OfferMembership || p.Status != repo.PassActive || p.StripeSubscriptionID == "" || s.pay.Gateway == nil {
-		return PassInfo{}, &app.Err_InvalidRequest
-	}
-
-	if !p.CancelAtPeriodEnd {
-		if err := s.pay.Gateway.CancelSubscriptionAtPeriodEnd(ctx, p.StripeAccountID, p.StripeSubscriptionID); err != nil {
-			slog.ErrorContext(ctx, "failed to cancel the membership subscription at period end", app.ErrAttr(err), slog.Int64("pass_id", p.ID), slog.Int64("host_id", p.UserID))
-			return PassInfo{}, &app.Err_PaymentFailed
-		}
-
-		if err := s.repo.MarkPassCancel(ctx, p.ID, s.now().UTC()); err != nil && !errors.Is(err, repo.ErrNotFound) {
-			slog.ErrorContext(ctx, "failed to mark the pass as cancelling", app.ErrAttr(err))
-
-			return PassInfo{}, err
-		}
-	}
-
-	return s.Info(ctx, p.Code)
-}
-
 func (s *Service) settle(ctx context.Context, p repo.PassView) (repo.PassView, error) {
 	if s.pay.Gateway == nil || p.Status != repo.PassPending {
 		return p, nil
@@ -543,28 +509,11 @@ func (s *Service) settle(ctx context.Context, p repo.PassView) (repo.PassView, e
 }
 
 func (s *Service) activate(ctx context.Context, p repo.PassView, state stripe.CheckoutState, now time.Time) error {
-	a := repo.PassActivation{Now: now, SubscriptionID: state.SubscriptionID}
+	a := repo.PassActivation{Now: now}
 
-	if p.Kind == repo.OfferMembership {
-		if state.SubscriptionID == "" {
-			slog.ErrorContext(ctx, "checkout completed without a subscription for the membership pass", slog.String("error", "missing subscription"), slog.Int64("pass_id", p.ID), slog.Int64("host_id", p.UserID))
-
-			return &app.Err_PaymentFailed
-		}
-
-		sub, err := s.pay.Gateway.Subscription(ctx, p.StripeAccountID, state.SubscriptionID)
-		if err != nil || sub.PeriodEnd.IsZero() {
-			slog.ErrorContext(ctx, "failed to read the membership subscription for the pass", app.ErrAttr(err), slog.Int64("pass_id", p.ID), slog.Int64("host_id", p.UserID))
-
-			return &app.Err_PaymentFailed
-		}
-
-		a.PeriodStart, a.PeriodEnd = &sub.PeriodStart, &sub.PeriodEnd
-	} else if p.Credits > 0 {
-		if offer, err := s.repo.OfferByID(ctx, p.OfferID); err == nil && offer.ValidDays > 0 {
-			t := now.AddDate(0, 0, offer.ValidDays)
-			a.ExpiresAt = &t
-		}
+	if p.ValidDays > 0 {
+		t := now.AddDate(0, 0, p.ValidDays)
+		a.ExpiresAt = &t
 	}
 
 	amount, currency := state.AmountCents, strings.ToLower(state.Currency)
@@ -572,7 +521,7 @@ func (s *Service) activate(ctx context.Context, p repo.PassView, state stripe.Ch
 		currency = p.Currency
 	}
 
-	a.Payment = repo.TblPassPayment{Kind: repo.PassPurchase, InvoiceID: state.InvoiceID, PaymentIntentID: state.PaymentIntentID, AmountCents: amount, Currency: currency, CreatedAt: now}
+	a.Payment = repo.TblPassPayment{PaymentIntentID: state.PaymentIntentID, AmountCents: amount, Currency: currency, CreatedAt: now}
 
 	first, err := s.repo.ActivatePass(ctx, p.ID, a)
 	if err != nil {
@@ -582,7 +531,7 @@ func (s *Service) activate(ctx context.Context, p repo.PassView, state stripe.Ch
 	}
 
 	if first {
-		slog.InfoContext(ctx, "pass.activated", slog.Int64("pass_id", p.ID), slog.Int64("host_id", p.UserID), slog.String("kind", p.Kind), slog.Int("amount_cents", a.Payment.AmountCents), slog.String("currency", a.Payment.Currency))
+		slog.InfoContext(ctx, "pass.activated", slog.Int64("pass_id", p.ID), slog.Int64("host_id", p.UserID), slog.Int("amount_cents", a.Payment.AmountCents), slog.String("currency", a.Payment.Currency))
 	}
 
 	if first && s.notifier != nil {
@@ -616,41 +565,6 @@ func (s *Service) Webhook(ctx context.Context, ev stripe.Event) error {
 		_, err = s.settle(ctx, p)
 
 		return err
-	case stripe.EventInvoicePaid:
-		if ev.SubscriptionID == "" || ev.BillingReason == "subscription_create" || ev.PeriodEnd.IsZero() {
-			return nil
-		}
-
-		payment := repo.TblPassPayment{
-			Kind: repo.PassRenewal, InvoiceID: ev.InvoiceID, PaymentIntentID: ev.PaymentIntentID, AmountCents: ev.AmountPaidCents,
-			Currency: strings.ToLower(ev.Currency), CreatedAt: s.now().UTC(),
-		}
-
-		found, err := s.repo.RenewPass(ctx, ev.Account, ev.SubscriptionID, ev.PeriodStart, ev.PeriodEnd, payment)
-		if err != nil {
-			slog.ErrorContext(ctx, "failed to record the membership renewal from the webhook", app.ErrAttr(err), slog.String("event_id", ev.ID), slog.String("invoice_id", ev.InvoiceID))
-
-			return err
-		}
-
-		if !found {
-			slog.ErrorContext(ctx, "membership renewal for an unknown subscription", slog.String("event_id", ev.ID), slog.String("invoice_id", ev.InvoiceID), slog.String("subscription_id", ev.SubscriptionID))
-			return nil
-		}
-
-		slog.InfoContext(ctx, "pass.renewed", slog.String("invoice_id", ev.InvoiceID), slog.Int("amount_cents", ev.AmountPaidCents), slog.String("currency", payment.Currency))
-
-		return nil
-	case stripe.EventSubDeleted:
-		if err := s.repo.EndPass(ctx, ev.Account, ev.ObjectID, s.now().UTC()); err != nil {
-			slog.ErrorContext(ctx, "failed to end the pass after the subscription was deleted", app.ErrAttr(err), slog.String("event_id", ev.ID), slog.String("subscription_id", ev.ObjectID))
-
-			return err
-		}
-
-		slog.InfoContext(ctx, "pass.ended", slog.String("subscription_id", ev.ObjectID))
-
-		return nil
 	}
 
 	return nil
@@ -665,7 +579,7 @@ func toOffer(o repo.TblOffer) Offer {
 	}
 
 	return Offer{
-		ID: strconv.FormatInt(o.ID, 10), Kind: o.Kind, Name: o.Name, Description: o.Description, Credits: o.Credits, PriceCents: o.PriceCents,
+		ID: strconv.FormatInt(o.ID, 10), Name: o.Name, Description: o.Description, Credits: o.Credits, PriceCents: o.PriceCents,
 		Currency: o.Currency, ValidDays: o.ValidDays, LinkIDs: links, Active: o.Active, CreatedAt: o.CreatedAt,
 	}
 }

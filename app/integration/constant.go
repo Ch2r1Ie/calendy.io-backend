@@ -15,7 +15,11 @@ const (
 	statusConnected = "connected"
 )
 
-var supportedProviders = []string{providerZoom, providerTeams, providerStripe}
+var supportedProviders = []string{
+	providerZoom,
+	providerTeams,
+	providerStripe,
+}
 
 func isMeetingProvider(provider string) bool {
 	return provider == providerZoom || provider == providerTeams

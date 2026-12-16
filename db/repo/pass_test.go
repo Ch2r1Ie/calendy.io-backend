@@ -14,14 +14,10 @@ func TestPassUsableAndLeft(t *testing.T) {
 		p    TblPass
 		want bool
 	}{
-		{"package, no expiry", TblPass{Kind: OfferPackage, Status: PassActive}, true},
-		{"package in date", TblPass{Kind: OfferPackage, Status: PassActive, ExpiresAt: &future}, true},
-		{"package out of date", TblPass{Kind: OfferPackage, Status: PassActive, ExpiresAt: &past}, false},
-		{"pending", TblPass{Kind: OfferPackage, Status: PassPending}, false},
-		{"membership paid month", TblPass{Kind: OfferMembership, Status: PassActive, PeriodEnd: &future}, true},
-		{"membership month over", TblPass{Kind: OfferMembership, Status: PassActive, PeriodEnd: &past}, false},
-		{"membership without period", TblPass{Kind: OfferMembership, Status: PassActive}, false},
-		{"canceled", TblPass{Kind: OfferMembership, Status: PassCanceled, PeriodEnd: &future}, false},
+		{"package, no expiry", TblPass{Status: PassActive}, true},
+		{"package in date", TblPass{Status: PassActive, ExpiresAt: &future}, true},
+		{"package out of date", TblPass{Status: PassActive, ExpiresAt: &past}, false},
+		{"pending", TblPass{Status: PassPending}, false},
 	} {
 		if got := c.p.Usable(now); got != c.want {
 			t.Errorf("%s: usable %v, want %v", c.name, got, c.want)

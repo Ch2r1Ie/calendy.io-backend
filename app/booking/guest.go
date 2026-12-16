@@ -13,6 +13,7 @@ import (
 )
 
 func (s *Service) GuestBooking(ctx context.Context, uid string) (GuestBooking, error) {
+
 	v, err := s.bookingByUID(ctx, uid)
 	if err != nil {
 		return GuestBooking{}, err
@@ -39,10 +40,15 @@ func (s *Service) GuestBooking(ctx context.Context, uid string) (GuestBooking, e
 		}
 	}
 
+	if v.Booking.Status == repo.BookingCanceled {
+		s.retryRefund(ctx, v.Booking.ID)
+	}
+
 	return s.toGuestBooking(ctx, v)
 }
 
 func (s *Service) GuestCancel(ctx context.Context, uid string, req ReasonRequest) (GuestBooking, error) {
+
 	reason := strings.TrimSpace(req.Reason)
 	if utf8.RuneCountInString(reason) > maxReasonRunes {
 		return GuestBooking{}, &app.Err_InvalidRequest

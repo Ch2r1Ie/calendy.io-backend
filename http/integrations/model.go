@@ -44,3 +44,11 @@ type CreatedMeeting struct {
 	ID  string
 	URL string
 }
+
+type accountProfile struct {
+	ID          string `json:"id"`
+	Email       string `json:"email"`
+	Mail        string `json:"mail"`
+	Principal   string `json:"userPrincipalName"`
+	DisplayName string `json:"displayName"`
+}

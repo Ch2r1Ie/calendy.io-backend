@@ -84,17 +84,25 @@ type eventAttendee struct {
 }
 
 type eventResponse struct {
-	ID          string `json:"id"`
-	HangoutLink string `json:"hangoutLink"`
-	Conference  struct {
-		CreateRequest struct {
-			Status struct {
-				Code string `json:"statusCode"`
-			} `json:"status"`
-		} `json:"createRequest"`
-		EntryPoints []struct {
-			Type string `json:"entryPointType"`
-			URI  string `json:"uri"`
-		} `json:"entryPoints"`
-	} `json:"conferenceData"`
+	ID          string           `json:"id"`
+	HangoutLink string           `json:"hangoutLink"`
+	Conference  conferenceResult `json:"conferenceData"`
+}
+
+type conferenceResult struct {
+	CreateRequest conferenceResultRequest `json:"createRequest"`
+	EntryPoints   []entryPoint            `json:"entryPoints"`
+}
+
+type conferenceResultRequest struct {
+	Status conferenceStatus `json:"status"`
+}
+
+type conferenceStatus struct {
+	Code string `json:"statusCode"`
+}
+
+type entryPoint struct {
+	Type string `json:"entryPointType"`
+	URI  string `json:"uri"`
 }

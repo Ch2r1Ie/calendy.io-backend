@@ -53,6 +53,7 @@ const (
 	serverReadTimeout        = 10 * time.Second
 	serverWriteTimeout       = 35 * time.Second
 	handlerTimeout           = 30 * time.Second
+	refundRetryInterval      = 5 * time.Minute
 )
 
 func main() {
@@ -90,6 +91,8 @@ func main() {
 }
 
 func router(cfg config.Config) (*echo.Echo, func()) {
+	background, cancelBackground := context.WithCancel(context.Background())
+
 	e := echo.New()
 
 	e.HideBanner = true
@@ -204,15 +207,22 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 		var stripeClient stripe.Client
 
 		if integrationProviders["stripe"] != nil {
-			stripeClient = stripe.New(cfg.Integrations.StripeSecretKey, cfg.Integrations.StripeWebhookKey, cfg.Integrations.StripeAPIVersion)
+			stripeClient = stripe.New(
+				cfg.Integrations.StripeSecretKey,
+				cfg.Integrations.StripeWebhookKey,
+				cfg.Integrations.StripeAPIVersion,
+			)
 		}
 
-		passService := pass.NewService(repository, pass.Payments{Accounts: integrationService, Gateway: stripeClient, FrontendURL: cfg.Auth.FrontendURL}, bookingNotifier, timer)
+		passPayments := pass.Payments{Accounts: integrationService, Gateway: stripeClient, FrontendURL: cfg.Auth.FrontendURL}
+		passService := pass.NewService(repository, passPayments, bookingNotifier, timer)
 		passHandler := pass.NewHandler(passService)
 		payments := booking.Payments{Accounts: integrationService, Gateway: stripeClient, FrontendURL: cfg.Auth.FrontendURL, Passes: passService}
 		busy := []booking.BusyFunc{repository.TimeOffSpans, calendarService.Busy}
 		bookingService := booking.NewService(repository, repository, repository, bookingNotifier, calendarService, integrationService, payments, busy, timer)
 		bookingHandler := booking.NewHandler(bookingService)
+
+		go retryRefunds(background, bookingService)
 
 		e.GET("/api/booking", bookingHandler.List, requireAuth)
 		e.GET("/api/booking/range", bookingHandler.Range, requireAuth)
@@ -229,7 +239,6 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 		e.GET("/api/public/user/:handle/link/:link/offers", passHandler.LinkOffers)
 		e.POST("/api/public/user/:handle/offers/:id/buy", passHandler.Buy, middleware.BodyLimit("4K"))
 		e.GET("/api/public/pass/:code", passHandler.Info)
-		e.POST("/api/public/pass/:code/cancel", passHandler.Cancel, middleware.BodyLimit("1K"))
 		e.GET("/api/offer", passHandler.Offers, requireAuth)
 		e.POST("/api/offer", passHandler.CreateOffer, middleware.BodyLimit("8K"), requireAuth)
 		e.POST("/api/offer/:id/update", passHandler.UpdateOffer, middleware.BodyLimit("8K"), requireAuth)
@@ -262,7 +271,10 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 		e.GET("/api/payment", paymentHandler.History, requireAuth)
 	}
 
-	return e, func() { database.Close() }
+	return e, func() {
+		cancelBackground()
+		database.Close()
+	}
 }
 
 func newCalendarClients(cfg config.Config, now func() time.Time) map[string]calendarapi.Client {
@@ -373,6 +385,20 @@ func corsMiddleware(cfg config.Config) echo.MiddlewareFunc {
 	}
 
 	return middleware.CORSWithConfig(corsConfig)
+}
+
+func retryRefunds(ctx context.Context, s *booking.Service) {
+	ticker := time.NewTicker(refundRetryInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.RetryRefunds(ctx)
+		}
+	}
 }
 
 func gracefully(e *echo.Echo) {

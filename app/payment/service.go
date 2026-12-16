@@ -13,7 +13,13 @@ import (
 
 const pageSize = 50
 
-var statuses = map[string]bool{"paid": true, "pending": true, "refunded": true, "expired": true}
+var statuses = map[string]bool{
+	"paid":       true,
+	"pending":    true,
+	"refunded":   true,
+	"refund-due": true,
+	"expired":    true,
+}
 
 type Service struct {
 	repo repo.PaymentHistoryRepository

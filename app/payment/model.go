@@ -9,6 +9,8 @@ type Totals struct {
 	OutstandingCents int64  `json:"outstandingCents"`
 	PaidCount        int    `json:"paidCount"`
 	RefundedCount    int    `json:"refundedCount"`
+	RefundDueCents   int64  `json:"refundDueCents"`
+	RefundDueCount   int    `json:"refundDueCount"`
 	PendingCount     int    `json:"pendingCount"`
 	PassCents        int64  `json:"passCents"`
 	PassCount        int    `json:"passCount"`
