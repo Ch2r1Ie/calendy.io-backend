@@ -1,6 +1,6 @@
 # Database schema
 
-The schema is split by domain into `sql/schema/`, one file per domain. Payment files are grouped in `sql/schema/payment/`. Apply the main files first, then the payment files in name order: they depend on tables in the main files. All files still use the same database.
+The schema is split by domain into `sql/schema/`, one file per domain. Apply the files in name order because later files depend on tables created by earlier files. All files use the same database.
 
 | File | Domain | Tables | Go code |
 |---|---|---|---|
@@ -12,7 +12,7 @@ The schema is split by domain into `sql/schema/`, one file per domain. Payment f
 | `08_time_off.sql` | Out of office: time off and blocked holidays | `time_off`, `time_off_holidays`, `time_off_settings` | `app/timeoff`, `db/repo/time_off.go` |
 | `09_calendar.sql` | Calendar connections and booking events | `calendar_connections`, `connected_calendars`, `booking_calendar_events` | `app/calendar`, `db/repo/calendar.go` |
 | `10_integration.sql` | External provider credentials | `integration_connections`, `integration_meetings` | `db/repo/integration.go` |
-| `payment/11_payment.sql` | Stripe payments for paid booking links | `payments` | `app/booking` (payment.go), `app/payment`, `db/repo/payment.go`, `db/repo/payment_history.go` |
+| `11_payment.sql` | Stripe payments for paid booking links | `payments` | `app/booking` (payment.go), `app/payment`, `db/repo/payment.go`, `db/repo/payment_history.go` |
 
 `03`, `06`, `12` and `13` are intentionally missing: `03` held the old auth tables (removed when sign-in moved to Supabase), `06` held teams, `12` held discount codes, and `13` held passes (all removed). Do not reuse them. The next free number is `14`.
 
@@ -23,7 +23,7 @@ A new domain gets the next number and its own file (for example `14_workflow.sql
 All files, in order, with psql:
 
 ```sh
-(for f in sql/schema/*.sql sql/schema/payment/*.sql; do
+(for f in sql/schema/*.sql; do
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f" || exit 1
 done)
 ```
@@ -39,7 +39,7 @@ Throwaway database for checking a change:
 ```sh
 docker run --rm -d --name calendy-db -e POSTGRES_PASSWORD=x -p 5433:5432 postgres:17
 until docker exec calendy-db pg_isready -U postgres; do sleep 1; done
-(for f in sql/schema/*.sql sql/schema/payment/*.sql; do
+(for f in sql/schema/*.sql; do
   docker exec -i calendy-db psql -U postgres -v ON_ERROR_STOP=1 < "$f" || exit 1
 done)
 ```
