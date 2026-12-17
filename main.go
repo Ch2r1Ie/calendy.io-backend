@@ -33,7 +33,7 @@ import (
 	"backend/config"
 	"backend/db"
 	"backend/db/repo"
-	"backend/http/calendarapi"
+	"backend/http/calendar_api"
 	"backend/http/email"
 	"backend/http/google_calendar"
 	"backend/http/integrations"
@@ -263,8 +263,8 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 	}
 }
 
-func newCalendarClients(cfg config.Config, now func() time.Time) map[string]calendarapi.Client {
-	clients := map[string]calendarapi.Client{}
+func newCalendarClients(cfg config.Config, now func() time.Time) map[string]calendar_api.Client {
+	clients := map[string]calendar_api.Client{}
 
 	if cfg.Calendar.GoogleEnabled {
 		clients[calendar.Google] =

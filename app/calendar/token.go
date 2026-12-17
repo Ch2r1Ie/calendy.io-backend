@@ -9,7 +9,7 @@ import (
 
 	"backend/app"
 	"backend/db/repo"
-	"backend/http/calendarapi"
+	"backend/http/calendar_api"
 )
 
 type tokenSlot struct {
@@ -35,7 +35,7 @@ func (s *Service) accessToken(ctx context.Context, p provider, conn repo.TblCale
 
 	refresh, err := app.Decrypt(s.tokenKey, conn.RefreshTokenEnc)
 	if err != nil {
-		return "", calendarapi.ErrUnauthorized
+		return "", calendar_api.ErrUnauthorized
 	}
 
 	rctx, cancel := context.WithTimeout(ctx, providerCallTimeout)
@@ -100,7 +100,7 @@ func (s *Service) withToken(ctx context.Context, p provider, conn repo.TblCalend
 	}
 
 	err = call(token)
-	if !errors.Is(err, calendarapi.ErrUnauthorized) {
+	if !errors.Is(err, calendar_api.ErrUnauthorized) {
 		return err
 	}
 

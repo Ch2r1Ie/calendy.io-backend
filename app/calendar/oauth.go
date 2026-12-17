@@ -11,7 +11,7 @@ import (
 
 	"backend/app"
 	"backend/db/repo"
-	"backend/http/calendarapi"
+	"backend/http/calendar_api"
 	"backend/http/google_calendar"
 )
 
@@ -111,7 +111,7 @@ func (s *Service) finishCallback(ctx context.Context, id string, req CallbackReq
 	xctx, cancel := context.WithTimeout(ctx, providerCallTimeout)
 	defer cancel()
 	grant, err := p.client.Exchange(xctx, req.Code, st.Verifier)
-	if errors.Is(err, calendarapi.ErrRejected) {
+	if errors.Is(err, calendar_api.ErrRejected) {
 		return callbackErrFailed
 	}
 
@@ -146,7 +146,7 @@ func (s *Service) finishCallback(ctx context.Context, id string, req CallbackReq
 	return ""
 }
 
-func (s *Service) saveGrant(ctx context.Context, userID int64, id string, grant calendarapi.Grant, list []calendarapi.Calendar, now time.Time) error {
+func (s *Service) saveGrant(ctx context.Context, userID int64, id string, grant calendar_api.Grant, list []calendar_api.Calendar, now time.Time) error {
 	enc, err := app.Encrypt(s.tokenKey, []byte(grant.RefreshToken))
 	if err != nil {
 		slog.ErrorContext(ctx, "failed to encrypt the calendar refresh token", app.ErrAttr(err), slog.Int64("user_id", userID))

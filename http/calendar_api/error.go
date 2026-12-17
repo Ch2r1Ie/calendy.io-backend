@@ -1,4 +1,4 @@
-package calendarapi
+package calendar_api
 
 import (
 	"errors"

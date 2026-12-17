@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/oauth2"
 
-	"backend/http/calendarapi"
+	"backend/http/calendar_api"
 	"backend/http/httpx"
 
 	"github.com/go-resty/resty/v2"
@@ -26,7 +26,7 @@ type client struct {
 	now      func() time.Time
 }
 
-func New(clientID, clientSecret, redirectURL string, now func() time.Time) calendarapi.Client {
+func New(clientID, clientSecret, redirectURL string, now func() time.Time) calendar_api.Client {
 	return &client{
 		oauth: &oauth2.Config{
 			ClientID:     clientID,
@@ -54,24 +54,24 @@ func (c *client) AuthURL(state, codeVerifier string) string {
 	)
 }
 
-func (c *client) Exchange(ctx context.Context, code, codeVerifier string) (calendarapi.Grant, error) {
+func (c *client) Exchange(ctx context.Context, code, codeVerifier string) (calendar_api.Grant, error) {
 	token, err := httpx.Exchange(ctx, c.http, c.oauth, code, codeVerifier)
 	if err != nil {
-		return calendarapi.Grant{}, calendarapi.ExchangeError("google calendar", err)
+		return calendar_api.Grant{}, calendar_api.ExchangeError("google calendar", err)
 	}
 
 	if token.RefreshToken == "" {
-		return calendarapi.Grant{}, calendarapi.ErrRejected
+		return calendar_api.Grant{}, calendar_api.ErrRejected
 	}
 
 	rawIDToken, _ := token.Extra("id_token").(string)
 	claims, ok := c.idTokenClaims(rawIDToken)
 	if !ok {
-		return calendarapi.Grant{}, calendarapi.ErrRejected
+		return calendar_api.Grant{}, calendar_api.ErrRejected
 	}
 
 	scope, _ := token.Extra("scope").(string)
-	return calendarapi.Grant{
+	return calendar_api.Grant{
 		RefreshToken: token.RefreshToken,
 		AccessToken:  token.AccessToken,
 		Expiry:       token.Expiry,
@@ -81,13 +81,13 @@ func (c *client) Exchange(ctx context.Context, code, codeVerifier string) (calen
 	}, nil
 }
 
-func (c *client) Refresh(ctx context.Context, refreshToken string) (calendarapi.Token, error) {
+func (c *client) Refresh(ctx context.Context, refreshToken string) (calendar_api.Token, error) {
 	token, err := httpx.Refresh(ctx, c.http, c.oauth, refreshToken)
 	if err != nil {
-		return calendarapi.Token{}, calendarapi.RefreshError("google calendar", err)
+		return calendar_api.Token{}, calendar_api.RefreshError("google calendar", err)
 	}
 
-	return calendarapi.Token{
+	return calendar_api.Token{
 		AccessToken:  token.AccessToken,
 		RefreshToken: token.RefreshToken,
 		Expiry:       token.Expiry,
@@ -108,8 +108,8 @@ func (c *client) Revoke(ctx context.Context, token string) error {
 	return fmt.Errorf("google calendar: revoke: %w", err)
 }
 
-func (c *client) Calendars(ctx context.Context, accessToken string) ([]calendarapi.Calendar, error) {
-	out := make([]calendarapi.Calendar, 0)
+func (c *client) Calendars(ctx context.Context, accessToken string) ([]calendar_api.Calendar, error) {
+	out := make([]calendar_api.Calendar, 0)
 	pageToken := ""
 	complete := false
 
@@ -136,7 +136,7 @@ func (c *client) Calendars(ctx context.Context, accessToken string) ([]calendara
 				name = item.Summary
 			}
 
-			out = append(out, calendarapi.Calendar{
+			out = append(out, calendar_api.Calendar{
 				ID:       item.ID,
 				Name:     name,
 				Color:    item.BackgroundColor,
@@ -161,8 +161,8 @@ func (c *client) Calendars(ctx context.Context, accessToken string) ([]calendara
 	return out, nil
 }
 
-func (c *client) FreeBusy(ctx context.Context, accessToken string, calendarIDs []string, from, to time.Time) ([]calendarapi.Interval, error) {
-	out := make([]calendarapi.Interval, 0)
+func (c *client) FreeBusy(ctx context.Context, accessToken string, calendarIDs []string, from, to time.Time) ([]calendar_api.Interval, error) {
+	out := make([]calendar_api.Interval, 0)
 
 	for start := 0; start < len(calendarIDs); start += maxFreeBusyItems {
 		ids := calendarIDs[start:min(start+maxFreeBusyItems, len(calendarIDs))]
@@ -189,7 +189,7 @@ func (c *client) FreeBusy(ctx context.Context, accessToken string, calendarIDs [
 
 			for _, b := range cal.Busy {
 				if b.End.After(b.Start) {
-					out = append(out, calendarapi.Interval{Start: b.Start.UTC(), End: b.End.UTC()})
+					out = append(out, calendar_api.Interval{Start: b.Start.UTC(), End: b.End.UTC()})
 				}
 			}
 		}
@@ -198,7 +198,7 @@ func (c *client) FreeBusy(ctx context.Context, accessToken string, calendarIDs [
 	return out, nil
 }
 
-func (c *client) InsertEvent(ctx context.Context, accessToken, calendarID string, ev calendarapi.Event) (calendarapi.Created, error) {
+func (c *client) InsertEvent(ctx context.Context, accessToken, calendarID string, ev calendar_api.Event) (calendar_api.Created, error) {
 	body := eventBody{
 		Summary:      ev.Title,
 		Description:  ev.Description,
@@ -222,14 +222,14 @@ func (c *client) InsertEvent(ctx context.Context, accessToken, calendarID string
 	var result eventResponse
 
 	if err := c.do(ctx, http.MethodPost, path, accessToken, body, &result); err != nil {
-		return calendarapi.Created{}, err
+		return calendar_api.Created{}, err
 	}
 
 	if result.ID == "" {
-		return calendarapi.Created{}, errors.New("google calendar: insert event: no id")
+		return calendar_api.Created{}, errors.New("google calendar: insert event: no id")
 	}
 
-	created := calendarapi.Created{ID: result.ID, MeetURL: meetURL(result)}
+	created := calendar_api.Created{ID: result.ID, MeetURL: meetURL(result)}
 	if ev.MeetRequestID == "" || created.MeetURL != "" {
 		return created, nil
 	}
@@ -286,9 +286,9 @@ func (c *client) do(ctx context.Context, method, path, accessToken string, body,
 	case err == nil:
 		return nil
 	case status == http.StatusUnauthorized:
-		return calendarapi.ErrUnauthorized
+		return calendar_api.ErrUnauthorized
 	case status == http.StatusNotFound || status == http.StatusGone:
-		return calendarapi.ErrNotFound
+		return calendar_api.ErrNotFound
 	case status != 0:
 		return fmt.Errorf("google calendar: %s %s failed: HTTP %d", method, operation(path), status)
 	}

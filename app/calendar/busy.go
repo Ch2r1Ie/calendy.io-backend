@@ -11,7 +11,7 @@ import (
 
 	"backend/app"
 	"backend/db/repo"
-	"backend/http/calendarapi"
+	"backend/http/calendar_api"
 )
 
 type busyKey struct {
@@ -195,7 +195,7 @@ func (s *Service) connectionBusy(ctx context.Context, p provider, conn repo.TblC
 			return nil
 		})
 
-		if errors.Is(err, calendarapi.ErrUnauthorized) {
+		if errors.Is(err, calendar_api.ErrUnauthorized) {
 			s.markReconnect(ctx, conn)
 		}
 
@@ -303,7 +303,7 @@ func (s *Service) connectionBlocks(ctx context.Context, p provider, conn repo.Tb
 		}
 
 		spans, err := s.calendarBusy(ctx, p, conn, cal.CalendarID, from, to)
-		if errors.Is(err, calendarapi.ErrUnauthorized) {
+		if errors.Is(err, calendar_api.ErrUnauthorized) {
 			s.markReconnect(ctx, conn)
 		}
 

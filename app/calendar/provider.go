@@ -1,12 +1,12 @@
 package calendar
 
 import (
-	"backend/http/calendarapi"
+	"backend/http/calendar_api"
 )
 
 type provider struct {
 	id      string
-	client  calendarapi.Client
+	client  calendar_api.Client
 	oauth   bool
 	scopes  func([]string) bool
 	appPath string

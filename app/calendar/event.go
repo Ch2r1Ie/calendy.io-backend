@@ -9,7 +9,7 @@ import (
 
 	"backend/app"
 	"backend/db/repo"
-	"backend/http/calendarapi"
+	"backend/http/calendar_api"
 )
 
 func isNoCalendar(err error) bool { return errors.Is(err, &app.Err_NotFound) }
@@ -63,7 +63,7 @@ func (s *Service) addEvent(ctx context.Context, p provider, userID int64, ev app
 		apiEvent.MeetRequestID = app.RandomToken(meetRequestBytes)
 	}
 
-	var created calendarapi.Created
+	var created calendar_api.Created
 	err = s.withToken(cctx, p, conn, func(token string) error {
 		c, err := p.client.InsertEvent(cctx, token, calendarID, apiEvent)
 		created = c
@@ -119,7 +119,7 @@ func (s *Service) removeEvent(ctx context.Context, userID int64, ref EventRef) e
 		return p.client.DeleteEvent(cctx, token, ref.CalendarID, ref.EventID)
 	})
 
-	if errors.Is(err, calendarapi.ErrNotFound) {
+	if errors.Is(err, calendar_api.ErrNotFound) {
 		err = nil
 	}
 
@@ -235,13 +235,13 @@ func (s *Service) RemoveBookingEvents(ctx context.Context, bookingID int64) erro
 	return nil
 }
 
-func toAPIEvent(ev app.CalendarEvent) calendarapi.Event {
+func toAPIEvent(ev app.CalendarEvent) calendar_api.Event {
 	tz := strings.TrimSpace(ev.TimeZone)
 	if _, ok := app.LoadTimeZone(tz); !ok {
 		tz = "UTC"
 	}
 
-	return calendarapi.Event{
+	return calendar_api.Event{
 		Title:         strings.TrimSpace(app.LimitRunes(ev.Title, maxEventTitleRunes)),
 		Description:   strings.TrimSpace(app.LimitRunes(ev.Description, maxEventDescriptionRunes)),
 		Location:      strings.TrimSpace(app.LimitRunes(ev.Location, maxEventLocationRunes)),

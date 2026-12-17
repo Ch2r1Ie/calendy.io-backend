@@ -5,10 +5,10 @@ import (
 
 	"backend/app"
 	"backend/db/repo"
-	"backend/http/calendarapi"
+	"backend/http/calendar_api"
 )
 
-func mergeCalendars(connectionID int64, list []calendarapi.Calendar, old []repo.TblConnectedCalendar) []repo.TblConnectedCalendar {
+func mergeCalendars(connectionID int64, list []calendar_api.Calendar, old []repo.TblConnectedCalendar) []repo.TblConnectedCalendar {
 	prev := make(map[string]repo.TblConnectedCalendar, len(old))
 	hadDestination := false
 

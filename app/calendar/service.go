@@ -11,7 +11,7 @@ import (
 	"backend/app"
 	"backend/config"
 	"backend/db/repo"
-	"backend/http/calendarapi"
+	"backend/http/calendar_api"
 )
 
 type Service struct {
@@ -30,7 +30,7 @@ type Service struct {
 	busy   map[busyKey]busyEntry
 }
 
-func NewService(r repo.CalendarRepository, clients map[string]calendarapi.Client, tokenKey []byte, auth config.Auth, now func() time.Time) *Service {
+func NewService(r repo.CalendarRepository, clients map[string]calendar_api.Client, tokenKey []byte, auth config.Auth, now func() time.Time) *Service {
 	var providers []provider
 
 	for _, p := range providerSpecs {
@@ -242,7 +242,7 @@ func (s *Service) Disconnect(ctx context.Context, userID int64, id string) error
 }
 
 func (s *Service) providerError(ctx context.Context, conn repo.TblCalendarConnection, err error, what string) error {
-	if errors.Is(err, calendarapi.ErrUnauthorized) {
+	if errors.Is(err, calendar_api.ErrUnauthorized) {
 		s.markReconnect(ctx, conn)
 		return &app.Err_CalendarAuth
 	}
