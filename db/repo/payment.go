@@ -77,6 +77,7 @@ func (r *Repo) CompletePayment(ctx context.Context, sessionID, paymentIntentID s
 	var out PaymentCompletion
 	p, b := &out.Payment, &out.Booking
 	err := r.Transaction(ctx, func(tx *Repo) error {
+
 		row := tx.q.QueryRowContext(ctx,
 			"UPDATE payments SET status = 'paid', payment_intent_id = $2, updated_at = $3"+
 				" WHERE checkout_session_id = $1 AND status IN ('pending', 'expired') RETURNING "+paymentColumns,
@@ -106,10 +107,12 @@ func (r *Repo) CompletePayment(ctx context.Context, sessionID, paymentIntentID s
 				p.ID, now,
 			), p))
 		}
+
 		updated := tx.q.QueryRowContext(ctx,
 			"UPDATE bookings b SET status = $2, updated_at = $3 WHERE b.id = $1 AND b.status = $4 RETURNING "+bookingColumns,
 			p.BookingID, BookingAccepted, now, BookingAwaitingPay,
 		)
+
 		err := translate(scanBooking(updated, b))
 		if errors.Is(err, ErrNotFound) {
 			return translate(scanPayment(tx.q.QueryRowContext(ctx,
