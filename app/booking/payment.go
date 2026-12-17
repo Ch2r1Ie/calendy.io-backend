@@ -115,8 +115,6 @@ func (s *Service) settle(ctx context.Context, p repo.TblPayment) (repo.TblPaymen
 	}
 
 	switch p.Status {
-	case paymentRefundDue:
-		return s.returnMoney(ctx, p)
 	case paymentPending, paymentExpired:
 	default:
 		return p, nil
@@ -254,54 +252,6 @@ func (s *Service) paymentFor(ctx context.Context, bookingID int64) (repo.TblPaym
 	}
 
 	return p, true, nil
-}
-
-// RetryRefunds refunds the payments that were taken for a booking that could not be confirmed and whose refund did
-// not go through yet. It returns how many were refunded. The refund is idempotent, so running it on several servers
-// at once is safe.
-func (s *Service) RetryRefunds(ctx context.Context) int {
-	if s.pay.Gateway == nil {
-		return 0
-	}
-
-	due, err := s.bookings.RefundDuePayments(ctx, s.now().UTC().Add(-refundRetryAfter), refundRetryBatch)
-	if err != nil {
-		slog.ErrorContext(ctx, "failed to list the payments waiting for a refund", app.ErrAttr(err))
-
-		return 0
-	}
-
-	refunded := 0
-
-	for _, p := range due {
-		if ctx.Err() != nil {
-			break
-		}
-
-		if _, err := s.returnMoney(ctx, p); err != nil {
-			slog.ErrorContext(ctx, "refund retry failed, will try again", app.ErrAttr(err), slog.Int64("booking_id", p.BookingID), slog.Int64("payment_id", p.ID))
-			continue
-		}
-
-		refunded++
-	}
-
-	if refunded > 0 {
-		slog.InfoContext(ctx, "booking.refunds_retried", slog.Int("refunded", refunded), slog.Int("waiting", len(due)-refunded))
-	}
-
-	return refunded
-}
-
-func (s *Service) retryRefund(ctx context.Context, bookingID int64) {
-	p, ok, err := s.paymentFor(ctx, bookingID)
-	if err != nil || !ok || p.Status != paymentRefundDue {
-		return
-	}
-
-	if _, err := s.settle(ctx, p); err != nil {
-		slog.ErrorContext(ctx, "failed to retry the refund of the guest's payment", app.ErrAttr(err), slog.Int64("booking_id", bookingID), slog.Int64("payment_id", p.ID))
-	}
 }
 
 func (s *Service) releaseOnCancel(ctx context.Context, b repo.TblBooking) {

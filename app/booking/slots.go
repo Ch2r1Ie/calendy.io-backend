@@ -96,7 +96,11 @@ func busyByHost(rows []repo.Busy) map[int64][]app.Span {
 	out := make(map[int64][]app.Span)
 
 	for _, b := range rows {
-		out[b.UserID] = append(out[b.UserID], app.Span{Start: b.StartAt, End: b.EndAt})
+		out[b.UserID] = append(out[b.UserID],
+			app.Span{
+				Start: b.StartAt,
+				End:   b.EndAt,
+			})
 	}
 
 	return out

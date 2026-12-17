@@ -34,7 +34,6 @@ type PaymentRepository interface {
 	ExpirePayment(ctx context.Context, sessionID, reason string, now time.Time) (TblPayment, bool, error)
 	ExpireUnpaidBookings(ctx context.Context, reason string, now, createdBefore time.Time) (int64, error)
 	SetPaymentStatus(ctx context.Context, id int64, from, to string, now time.Time) error
-	RefundDuePayments(ctx context.Context, updatedBefore time.Time, limit int) ([]TblPayment, error)
 	SeatTakers(ctx context.Context, eventTypeID int64, start time.Time) ([]SeatTaker, error)
 	LinkRules(ctx context.Context, eventTypeID int64) (LinkRules, error)
 }
@@ -196,12 +195,6 @@ func (r *Repo) SetPaymentStatus(ctx context.Context, id int64, from, to string, 
 		"UPDATE payments SET status = $3, updated_at = $4 WHERE id = $1 AND status = $2",
 		id, from, to, now,
 	))
-}
-
-func (r *Repo) RefundDuePayments(ctx context.Context, updatedBefore time.Time, limit int) ([]TblPayment, error) {
-	return queryAll(ctx, r.q, scanPayment,
-		"SELECT "+paymentColumns+" FROM payments WHERE status = 'refund-due' AND updated_at < $1 ORDER BY updated_at, id LIMIT $2",
-		updatedBefore, limit)
 }
 
 func (r *Repo) LinkRules(ctx context.Context, eventTypeID int64) (LinkRules, error) {

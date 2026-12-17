@@ -35,7 +35,6 @@ type fakePayments struct {
 	amount   int
 	currency string
 	set      []string
-	due      []repo.TblPayment
 }
 
 func (f *fakePayments) PaymentByBooking(context.Context, int64) (repo.TblPayment, error) {
@@ -53,10 +52,6 @@ func (f *fakePayments) BookingHosts(context.Context, []int64) ([]repo.BookingHos
 func (f *fakePayments) CompletePayment(_ context.Context, _, _ string, amount int, currency string, _ time.Time) (repo.PaymentCompletion, error) {
 	f.amount, f.currency = amount, currency
 	return f.result, nil
-}
-
-func (f *fakePayments) RefundDuePayments(context.Context, time.Time, int) ([]repo.TblPayment, error) {
-	return f.due, nil
 }
 
 func (f *fakePayments) SetPaymentStatus(_ context.Context, _ int64, from, to string, _ time.Time) error {
@@ -121,7 +116,7 @@ func TestRepeatedPaymentEventIsNotRefundedTwice(t *testing.T) {
 	}
 }
 
-func TestFailedRefundStaysDueAndRetries(t *testing.T) {
+func TestFailedRefundStaysDue(t *testing.T) {
 	due := repo.TblPayment{ID: 4, BookingID: 8, Status: paymentRefundDue, PaymentIntentID: "pi_1"}
 	f := &fakePayments{payment: due, found: true}
 	g := &fakeGateway{fail: errors.New("stripe down")}
@@ -131,45 +126,10 @@ func TestFailedRefundStaysDueAndRetries(t *testing.T) {
 		t.Fatalf("a failed refund must stay refund-due: %v %v", err, f.set)
 	}
 
-	g.fail = nil
-	s.retryRefund(context.Background(), 8)
-
-	if len(g.refunded) != 1 || f.payment.Status != paymentRefunded {
-		t.Errorf("retry: refunded %v, status %q", g.refunded, f.payment.Status)
-	}
-
-	s.retryRefund(context.Background(), 8)
-
-	if len(g.refunded) != 1 {
-		t.Errorf("a refunded payment must not be refunded again: %v", g.refunded)
-	}
 }
 
 func TestToPaymentInfoKeepsRefundDueVisible(t *testing.T) {
 	if got := toPaymentInfo(repo.TblPayment{Status: paymentRefundDue}, false); got.Status != paymentRefundDue {
 		t.Errorf("status %q", got.Status)
-	}
-}
-
-func TestRetryRefundsRefundsWhatIsDue(t *testing.T) {
-	f := &fakePayments{due: []repo.TblPayment{
-		{ID: 1, BookingID: 1, Status: paymentRefundDue, PaymentIntentID: "pi_a"},
-		{ID: 2, BookingID: 2, Status: paymentRefundDue, PaymentIntentID: "pi_b"},
-	}}
-	g := &fakeGateway{}
-
-	if got := refundService(f, g).RetryRefunds(context.Background()); got != 2 || len(g.refunded) != 2 {
-		t.Fatalf("refunded %d, %v", got, g.refunded)
-	}
-
-	g.fail = errors.New("stripe down")
-	f.due = []repo.TblPayment{{ID: 3, Status: paymentRefundDue, PaymentIntentID: "pi_c"}}
-
-	if got := refundService(f, g).RetryRefunds(context.Background()); got != 0 {
-		t.Errorf("a failed refund must not be counted: %d", got)
-	}
-
-	if got := (&Service{bookings: f, now: time.Now}).RetryRefunds(context.Background()); got != 0 {
-		t.Errorf("without a payment gateway nothing can be refunded: %d", got)
 	}
 }

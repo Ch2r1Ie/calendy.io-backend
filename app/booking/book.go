@@ -213,7 +213,11 @@ func (s *Service) book(ctx context.Context, o offer, g guest, tpl repo.TblBookin
 
 	guard := func(busy []repo.Busy) error {
 		busy, _, _ = shareSeats(busy, nil, o.rule)
-		if app.Overlaps(busyByHost(busy)[o.userID], g.start.Add(-o.before), end.Add(o.after)) {
+		if app.Overlaps(
+			busyByHost(busy)[o.userID],
+			g.start.Add(-o.before),
+			end.Add(o.after),
+		) {
 			return repo.ErrSlotTaken
 		}
 

@@ -77,16 +77,6 @@ func TestPostgresPaymentAndRefundFlow(t *testing.T) {
 		t.Fatalf("a repeated event must not update again: %+v", res)
 	}
 
-	none, err := r.RefundDuePayments(ctx, now.Add(-time.Minute), 10)
-	must(err, "RefundDuePayments recent")
-
-	due, err := r.RefundDuePayments(ctx, now.Add(time.Minute), 10)
-	must(err, "RefundDuePayments")
-
-	if len(none) != 0 || len(due) != 1 || due[0].PaymentIntentID != "pi_late" {
-		t.Fatalf("refund due: %v %+v", none, due)
-	}
-
 	totals, err := r.HostPaymentTotals(ctx, userID)
 	must(err, "HostPaymentTotals")
 
@@ -94,9 +84,9 @@ func TestPostgresPaymentAndRefundFlow(t *testing.T) {
 		t.Fatalf("totals: %+v", totals)
 	}
 
-	must(r.SetPaymentStatus(ctx, due[0].ID, "refund-due", "refunded", now), "SetPaymentStatus")
+	must(r.SetPaymentStatus(ctx, res.Payment.ID, "refund-due", "refunded", now), "SetPaymentStatus")
 
-	if err := r.SetPaymentStatus(ctx, due[0].ID, "refund-due", "refunded", now); err == nil {
+	if err := r.SetPaymentStatus(ctx, res.Payment.ID, "refund-due", "refunded", now); err == nil {
 		t.Fatal("a second move from refund-due must fail")
 	}
 

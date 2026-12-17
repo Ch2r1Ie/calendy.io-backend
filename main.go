@@ -51,7 +51,6 @@ const (
 	serverReadTimeout        = 10 * time.Second
 	serverWriteTimeout       = 35 * time.Second
 	handlerTimeout           = 30 * time.Second
-	refundRetryInterval      = 5 * time.Minute
 )
 
 func main() {
@@ -89,7 +88,6 @@ func main() {
 }
 
 func router(cfg config.Config) (*echo.Echo, func()) {
-	background, cancelBackground := context.WithCancel(context.Background())
 
 	e := echo.New()
 
@@ -216,14 +214,12 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 		bookingService := booking.NewService(repository, repository, repository, bookingNotifier, calendarService, integrationService, payments, busy, timer)
 		bookingHandler := booking.NewHandler(bookingService)
 
-		go retryRefunds(background, bookingService)
-
 		e.GET("/api/booking", bookingHandler.List, requireAuth)
 		e.GET("/api/booking/range", bookingHandler.Range, requireAuth)
 		e.POST("/api/booking/:id/cancel", bookingHandler.Cancel, middleware.BodyLimit("4K"), requireAuth)
 		e.POST("/api/booking/:id/confirm", bookingHandler.Confirm, middleware.BodyLimit("1K"), requireAuth)
 		e.POST("/api/booking/:id/decline", bookingHandler.Decline, middleware.BodyLimit("4K"), requireAuth)
-		e.POST("/api/stripe/webhook", bookingHandler.StripeWebhook, middleware.BodyLimit("256K"))
+
 		e.GET("/api/public/booking/:uid", bookingHandler.GuestBooking)
 		e.POST("/api/public/booking/:uid/cancel", bookingHandler.GuestCancel, middleware.BodyLimit("4K"))
 		e.GET("/api/public/user/:handle", bookingHandler.PublicUser)
@@ -231,6 +227,8 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 		e.GET("/api/public/user/:handle/link/:link/slots", bookingHandler.UserSlots)
 		e.GET("/api/public/user/:handle/link/:link/occurrences", bookingHandler.Occurrences)
 		e.POST("/api/public/user/:handle/link/:link/book", bookingHandler.BookUser, middleware.BodyLimit("64K"))
+
+		e.POST("/api/stripe/webhook", bookingHandler.StripeWebhook, middleware.BodyLimit("256K"))
 	}
 
 	{
@@ -258,7 +256,6 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 	}
 
 	return e, func() {
-		cancelBackground()
 		database.Close()
 	}
 }
@@ -369,20 +366,6 @@ func corsMiddleware(cfg config.Config) echo.MiddlewareFunc {
 	}
 
 	return middleware.CORSWithConfig(corsConfig)
-}
-
-func retryRefunds(ctx context.Context, s *booking.Service) {
-	ticker := time.NewTicker(refundRetryInterval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.RetryRefunds(ctx)
-		}
-	}
 }
 
 func gracefully(e *echo.Echo) {

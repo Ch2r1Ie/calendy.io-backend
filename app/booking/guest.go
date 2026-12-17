@@ -40,10 +40,6 @@ func (s *Service) GuestBooking(ctx context.Context, uid string) (GuestBooking, e
 		}
 	}
 
-	if v.Booking.Status == repo.BookingCanceled {
-		s.retryRefund(ctx, v.Booking.ID)
-	}
-
 	return s.toGuestBooking(ctx, v)
 }
 

@@ -26,8 +26,6 @@ const (
 	locationTeams    = "microsoft-teams"
 
 	checkoutTTL         = 31 * time.Minute
-	refundRetryAfter    = 2 * time.Minute
-	refundRetryBatch    = 50
 	paymentTTL          = 33 * time.Minute
 	maxPaymentTextRunes = 200
 	reasonUnpaid        = "Payment not completed"

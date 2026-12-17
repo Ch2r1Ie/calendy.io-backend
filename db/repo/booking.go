@@ -145,7 +145,12 @@ func (r *Repo) AddBooking(ctx context.Context, b TblBooking, hostID int64, buffe
 			return err
 		}
 
-		busy, err := tx.HostBusy(ctx, []int64{hostID}, b.StartAt.Add(-buffer.Before), b.EndAt.Add(buffer.After))
+		busy, err := tx.HostBusy(
+			ctx,
+			[]int64{hostID},
+			b.StartAt.Add(-buffer.Before),
+			b.EndAt.Add(buffer.After),
+		)
 		if err != nil {
 			return err
 		}
