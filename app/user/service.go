@@ -23,17 +23,20 @@ type Service struct {
 	now      func() time.Time
 }
 
-type accountDeleter interface {
-	DeleteUser(ctx context.Context, userID string) error
-}
-
-type photoStorage interface {
-	Upload(context.Context, string, []byte, string) (string, error)
-	Delete(context.Context, string) error
-}
-
-func NewService(users repo.UserRepository, profiles repo.ProfileRepository, accounts accountDeleter, photos photoStorage, now func() time.Time) *Service {
-	return &Service{users: users, profiles: profiles, accounts: accounts, photos: photos, now: now}
+func NewService(
+	users repo.UserRepository,
+	profiles repo.ProfileRepository,
+	accounts accountDeleter,
+	photos photoStorage,
+	now func() time.Time,
+) *Service {
+	return &Service{
+		users:    users,
+		profiles: profiles,
+		accounts: accounts,
+		photos:   photos,
+		now:      now,
+	}
 }
 
 func (s *Service) CompleteOnboarding(ctx context.Context, userID int64, req OnboardingRequest) error {
