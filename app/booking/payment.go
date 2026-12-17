@@ -15,10 +15,6 @@ import (
 	"backend/http/stripe"
 )
 
-type paymentAccounts interface {
-	PaymentAccount(context.Context, int64) (string, error)
-}
-
 func (s *Service) expireUnpaid(ctx context.Context) {
 	if _, err := s.bookings.ExpireUnpaidBookings(ctx, reasonUnpaid, s.now().UTC(), s.now().UTC().Add(-paymentTTL)); err != nil {
 		slog.ErrorContext(ctx, "failed to expire unpaid bookings", app.ErrAttr(err))
@@ -51,6 +47,7 @@ func (s *Service) paymentAccount(ctx context.Context, e repo.TblEventType) (stri
 }
 
 func (s *Service) startCheckout(ctx context.Context, b repo.TblBooking, e repo.TblEventType, hostName, account string, amount int, extras []repo.Addon, now time.Time) (string, error) {
+
 	checkoutSettings := repo.ParseCheckoutMethods(e.CheckoutMethods)
 	name := e.Title + " with " + hostName
 	if e.CheckoutTitle != "" {

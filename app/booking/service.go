@@ -15,11 +15,6 @@ import (
 	"backend/http/stripe"
 )
 
-type Store interface {
-	repo.BookingRepository
-	repo.PaymentRepository
-}
-
 type Payments struct {
 	Accounts    paymentAccounts
 	Gateway     stripe.Client
@@ -38,22 +33,19 @@ type Service struct {
 	now       func() time.Time
 }
 
-type BusyFunc func(ctx context.Context, userIDs []int64, from, to time.Time) ([]repo.Busy, error)
-
-type notifier interface {
-	BookingConfirmed(ctx context.Context, uid, meetingURL string)
-	BookingCanceledByHost(ctx context.Context, uid string)
-	BookingCanceledByGuest(ctx context.Context, uid string)
-	SeriesConfirmed(ctx context.Context, uids []string)
-	SeriesCanceled(ctx context.Context, uids []string, byHost bool)
-}
+type BusyFunc func(
+	ctx context.Context,
+	userIDs []int64,
+	from,
+	to time.Time,
+) ([]repo.Busy, error)
 
 func NewService(
 	schedules repo.ScheduleRepository,
 	bookings Store,
 	people repo.PublicProfileRepository,
-	n notifier,
-	cal calendarSync,
+	notifier notifier,
+	calender calendarSync,
 	video meetings,
 	pay Payments,
 	blockers []BusyFunc,
@@ -63,8 +55,8 @@ func NewService(
 		schedules: schedules,
 		bookings:  bookings,
 		people:    people,
-		notifier:  n,
-		calendar:  cal,
+		notifier:  notifier,
+		calendar:  calender,
 		video:     video,
 		pay:       pay,
 		blockers:  blockers,

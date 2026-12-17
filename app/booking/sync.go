@@ -4,22 +4,10 @@ import (
 	"cmp"
 	"context"
 	"log/slog"
-	"time"
 
 	"backend/app"
 	"backend/db/repo"
 )
-
-type calendarSync interface {
-	AddBookingEvents(ctx context.Context, bookingID int64, hostUserIDs []int64, ev app.CalendarEvent) (string, error)
-	RemoveBookingEvents(ctx context.Context, bookingID int64) error
-}
-
-type meetings interface {
-	VideoReady(context.Context, int64, string) (bool, error)
-	CreateMeeting(context.Context, int64, int64, string, string, string, time.Time, time.Time) (string, error)
-	RemoveMeetings(context.Context, int64) error
-}
 
 type bookedPlace struct {
 	location   string
