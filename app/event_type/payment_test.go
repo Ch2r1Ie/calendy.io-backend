@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const testPrefix = "https://x.supabase.co/storage/v1/object/public/profile-photos/7/checkout/"
+const testPrefix = "https://x.supabase.co/storage/v1/object/public/profile/7/checkout/"
 
 func TestCheckPricesPerLength(t *testing.T) {
 	p := &Payment{PriceCents: 1000, DurationPrices: map[int]int{15: 1000, 30: 2000}}
@@ -56,10 +56,10 @@ func TestCheckCheckout(t *testing.T) {
 		{"no methods defaults to card", Checkout{}, "usd", true},
 		{"duplicate", Checkout{Methods: []string{"card", "card"}}, "usd", false},
 		{"unknown", Checkout{Methods: []string{"paypal"}}, "usd", false},
-		{"image of another user", Checkout{Methods: []string{"card"}, ImageURL: "https://x.supabase.co/storage/v1/object/public/profile-photos/8/checkout/a.jpg"}, "usd", false},
-		{"own image", Checkout{Methods: []string{"card"}, ImageURL: "https://x.supabase.co/storage/v1/object/public/profile-photos/7/checkout/a.jpg"}, "usd", true},
-		{"other host", Checkout{Methods: []string{"card"}, ImageURL: "https://evil.example/storage/v1/object/public/profile-photos/7/checkout/a.jpg"}, "usd", false},
-		{"nested path", Checkout{Methods: []string{"card"}, ImageURL: "https://x.supabase.co/storage/v1/object/public/profile-photos/7/checkout/a/b.jpg"}, "usd", false},
+		{"image of another user", Checkout{Methods: []string{"card"}, ImageURL: "https://x.supabase.co/storage/v1/object/public/profile/8/checkout/a.jpg"}, "usd", false},
+		{"own image", Checkout{Methods: []string{"card"}, ImageURL: "https://x.supabase.co/storage/v1/object/public/profile/7/checkout/a.jpg"}, "usd", true},
+		{"other host", Checkout{Methods: []string{"card"}, ImageURL: "https://evil.example/storage/v1/object/public/profile/7/checkout/a.jpg"}, "usd", false},
+		{"nested path", Checkout{Methods: []string{"card"}, ImageURL: "https://x.supabase.co/storage/v1/object/public/profile/7/checkout/a/b.jpg"}, "usd", false},
 	}
 
 	for _, c := range cases {

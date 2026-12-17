@@ -69,7 +69,7 @@ func (s *Service) deletePhoto(ctx context.Context, picture string, userID int64)
 }
 
 func photoPath(picture string, userID int64) string {
-	const marker = "/storage/v1/object/public/profile-photos/"
+	const marker = "/storage/v1/object/public/profile/"
 	i := strings.Index(picture, marker)
 	if i < 0 {
 		return ""
