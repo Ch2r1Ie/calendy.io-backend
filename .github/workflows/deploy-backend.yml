@@ -75,15 +75,20 @@ jobs:
           key: ${{ secrets.DO_SSH_KEY }}
           script: |
             set -e
+            # Nginx on the Droplet proxies to 127.0.0.1:8080. Read the
+            # root-owned environment file through sudo before stopping the app.
+            PORT="$(sudo grep -m1 '^PORT=' /root/calendy_backend.env | cut -d= -f2-)"
+            if [ "$PORT" != "8080" ]; then
+              echo "PORT must be 8080 to match the Nginx configuration" >&2
+              exit 1
+            fi
+
             echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
             docker pull ${{ needs.build-and-push.outputs.image_tag }}
             docker stop calendy-backend || true
             docker rm calendy-backend || true
 
-            # backend.env values (e.g. DATABASE_URL) aren't shell-quoted, so
-            # extract PORT without sourcing the whole file.
-            PORT="$(grep -m1 '^PORT=' /root/calendy_backend.env | cut -d= -f2-)"
-            docker run -d \
+            sudo docker run -d \
               --name calendy-backend \
               --restart unless-stopped \
               --network host \
@@ -94,11 +99,10 @@ jobs:
               --log-opt max-size=10m \
               --log-opt max-file=3 \
               ${{ needs.build-and-push.outputs.image_tag }}
-            docker image prune -f
-
             for i in $(seq 1 10); do
               if curl -fsS "http://localhost:${PORT}/health"; then
                 echo "health check passed"
+                docker image prune -f
                 exit 0
               fi
               echo "waiting for backend to become healthy... ($i/10)"
