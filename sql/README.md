@@ -37,14 +37,14 @@ must connect with the table-owning role or a role with `BYPASSRLS`.
 Throwaway database for checking a change:
 
 ```sh
-docker run --rm -d --name calendy-db -e POSTGRES_PASSWORD=x -p 5433:5432 postgres:17
-until docker exec calendy-db pg_isready -U postgres; do sleep 1; done
+docker run --rm -d --name db -e POSTGRES_PASSWORD=x -p 5433:5432 postgres:17
+until docker exec db pg_isready -U postgres; do sleep 1; done
 (for f in sql/schema/*.sql; do
-  docker exec -i calendy-db psql -U postgres -v ON_ERROR_STOP=1 < "$f" || exit 1
+  docker exec -i db psql -U postgres -v ON_ERROR_STOP=1 < "$f" || exit 1
 done)
 ```
 
-With that database up, the Postgres checks in `db/repo` run against it: `CALENDY_TEST_DSN='postgres://postgres:x@localhost:5433/postgres?sslmode=disable' go test ./db/repo/`. Without the variable they are skipped. Remove the database afterward with `docker rm -f calendy-db`.
+With that database up, the Postgres checks in `db/repo` run against it: `CALENDY_TEST_DSN='postgres://postgres:x@localhost:5433/postgres?sslmode=disable' go test ./db/repo/`. Without the variable they are skipped. Remove the database afterward with `docker rm -f db`.
 
 ## Repo files that read bookings
 
