@@ -46,6 +46,16 @@ done)
 
 With that database up, the Postgres checks in `db/repo` run against it: `CALENDY_TEST_DSN='postgres://postgres:x@localhost:5433/postgres?sslmode=disable' go test ./db/repo/`. Without the variable they are skipped. Remove the database afterward with `docker rm -f db`.
 
+## Clear application data
+
+`sql/truncate.sql` deletes all rows from the listed Calendy application tables and resets their identity sequences; it leaves the tables and schema in place. It does not remove Supabase Auth accounts or data held by external services. Run it only after checking which database `DATABASE_URL` points to:
+
+```sh
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/truncate.sql
+```
+
+The script uses `RESTRICT`, so PostgreSQL stops if another table references a listed table. Add any new application tables to the script when updating the schema.
+
 ## Repo files that read bookings
 
 | File | Use |
