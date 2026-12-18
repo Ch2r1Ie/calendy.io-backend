@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"backend/http/email"
+	"backend/http/awsses"
 )
 
 type row struct {
@@ -14,7 +14,7 @@ type row struct {
 	value string
 }
 
-func guestConfirmed(nt notice, ics email.Attachment) email.Message {
+func guestConfirmed(nt notice, ics awsses.Attachment) awsses.Message {
 	when := whenIn(nt, nt.guest.zone)
 	intro := "Your booking is confirmed."
 	rows := detailRows(nt, nt.guest.zone)
@@ -23,13 +23,13 @@ func guestConfirmed(nt notice, ics email.Attachment) email.Message {
 		"Need to make a change? Manage or cancel your booking:", nt.manageURL, ics)
 }
 
-func extraGuestConfirmed(nt notice, to string, ics email.Attachment) email.Message {
+func extraGuestConfirmed(nt notice, to string, ics awsses.Attachment) awsses.Message {
 	when := whenIn(nt, nt.guest.zone)
 	intro := nt.guest.name + " added you to a booking."
 	return message(to, "Invitation: "+nt.title+" on "+when, intro, detailRows(nt, nt.guest.zone), "", "", ics)
 }
 
-func hostBooked(nt notice, host person, ics email.Attachment) email.Message {
+func hostBooked(nt notice, host person, ics awsses.Attachment) awsses.Message {
 	when := whenIn(nt, host.zone)
 	intro := nt.guest.name + " booked " + nt.title + " with you."
 	rows := append(detailRows(nt, host.zone), row{"Guest", nt.guest.name + " <" + nt.guest.email + ">"}, row{"Guest's time zone", nt.guest.zone})
@@ -37,7 +37,7 @@ func hostBooked(nt notice, host person, ics email.Attachment) email.Message {
 	return message(host.email, "New booking: "+nt.title+" with "+nt.guest.name+" on "+when, intro, rows, "To manage or cancel this booking, open your bookings:", nt.hostBookingsURL, ics)
 }
 
-func extraGuestCanceled(nt notice, to string, byHost bool, ics email.Attachment) email.Message {
+func extraGuestCanceled(nt notice, to string, byHost bool, ics awsses.Attachment) awsses.Message {
 	intro := "A booking you were invited to was canceled by " + nt.guest.name + "."
 	if byHost {
 		intro = "A booking you were invited to was canceled by the host."
@@ -46,7 +46,7 @@ func extraGuestCanceled(nt notice, to string, byHost bool, ics email.Attachment)
 	return message(to, "Canceled: "+nt.title+" on "+whenIn(nt, nt.guest.zone), intro, rows, "", "", ics)
 }
 
-func guestCanceled(nt notice, ics email.Attachment) email.Message {
+func guestCanceled(nt notice, ics awsses.Attachment) awsses.Message {
 	when := whenIn(nt, nt.guest.zone)
 	intro := "Your booking was canceled by the host."
 	rows := detailRows(nt, nt.guest.zone)
@@ -55,7 +55,7 @@ func guestCanceled(nt notice, ics email.Attachment) email.Message {
 	return message(nt.guest.email, "Canceled: "+nt.title+" on "+when, intro, rows, "", "", ics)
 }
 
-func hostCanceled(nt notice, host person, ics email.Attachment) email.Message {
+func hostCanceled(nt notice, host person, ics awsses.Attachment) awsses.Message {
 	when := whenIn(nt, host.zone)
 	intro := nt.guest.name + " canceled " + nt.title + "."
 	rows := append(detailRows(nt, host.zone), row{"Guest", nt.guest.name + " <" + nt.guest.email + ">"}, row{"Reason", orNone(nt.reason)})
@@ -101,7 +101,7 @@ func detailRows(nt notice, zone string) []row {
 	return rows
 }
 
-func message(to, subject, intro string, rows []row, linkText, link string, ics email.Attachment) email.Message {
+func message(to, subject, intro string, rows []row, linkText, link string, ics awsses.Attachment) awsses.Message {
 	var text strings.Builder
 	text.WriteString(intro + "\n\n")
 
@@ -155,7 +155,7 @@ func message(to, subject, intro string, rows []row, linkText, link string, ics e
 
 	h.WriteString(`<p style="font-size:12px;color:#707070">` + attached + `Sent by ` + productName + `.</p></body></html>`)
 
-	out := email.Message{
+	out := awsses.Message{
 		To:      to,
 		Subject: oneLine(subject),
 		Text:    text.String(),
@@ -163,7 +163,7 @@ func message(to, subject, intro string, rows []row, linkText, link string, ics e
 	}
 
 	if ics.Filename != "" {
-		out.Attachments = []email.Attachment{ics}
+		out.Attachments = []awsses.Attachment{ics}
 	}
 
 	return out

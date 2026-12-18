@@ -19,7 +19,7 @@ type Repo struct {
 	inTx bool
 }
 
-func NewRepo(db *sql.DB) *Repo {
+func New(db *sql.DB) *Repo {
 	return &Repo{pool: db, q: db}
 }
 

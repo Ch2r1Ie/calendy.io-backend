@@ -23,7 +23,7 @@ func TestPostgresPaymentAndRefundFlow(t *testing.T) {
 
 	defer db.Close()
 
-	r := NewRepo(db)
+	r := New(db)
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Second)
 

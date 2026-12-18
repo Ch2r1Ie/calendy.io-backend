@@ -63,7 +63,7 @@ http/httpx/             shared JSON client: NewClient, Do, StatusError, Status,
 http/calendarapi/       provider-neutral calendar Client interface, Grant, Token,
                         Calendar, Interval, Event, Created and errors;
                         google_calendar, microsoft_calendar, apple_calendar implement it
-http/email/             Cloudflare Email Sending client (Sender)
+http/awsses/            Amazon SES client (Sender)
 http/integrations/      Zoom, Teams and Stripe OAuth clients and meeting creation;
                         provider.go: Providers(zoom, teams, stripe Credentials)
 http/{supabase,stripe,storage}/   JWT verification and admin API, Stripe payments, photo storage

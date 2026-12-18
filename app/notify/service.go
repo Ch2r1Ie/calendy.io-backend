@@ -6,23 +6,26 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"backend/app"
 	"backend/db/repo"
-	"backend/http/email"
+	"backend/http/awsses"
 )
 
 type Notifier struct {
 	repo        repo.BookingLookup
-	sender      email.Sender
+	sender      awsses.Sender
 	frontendURL string
 	now         func() time.Time
+	inflight    sync.WaitGroup
 }
 
 func New(
 	r repo.BookingLookup,
-	sender email.Sender,
+	sender awsses.Sender,
 	frontendURL string,
 	now func() time.Time,
 ) *Notifier {
@@ -36,14 +39,14 @@ func New(
 
 func (n *Notifier) BookingConfirmed(ctx context.Context, uid, meetingURL string) {
 
-	n.background(ctx, "booking confirmation emails not sent", func(nt notice, stamp time.Time) []email.Message {
+	n.background(ctx, "booking confirmation emails not sent", func(nt notice, stamp time.Time) []awsses.Message {
 
 		if strings.HasPrefix(meetingURL, "https://meet.google.com/") {
 			nt.where = "Google Meet: " + meetingURL
 		}
 
 		ev := icsEvent{method: icsMethodRequest, sequence: sequenceBooked, stamp: stamp}
-		out := make([]email.Message, 0, len(nt.hosts)+1)
+		out := make([]awsses.Message, 0, len(nt.hosts)+1)
 		guestEv := ev
 		guestEv.url = nt.manageURL
 		out = append(out, guestConfirmed(nt, buildICS(nt, guestEv)))
@@ -63,23 +66,23 @@ func (n *Notifier) BookingConfirmed(ctx context.Context, uid, meetingURL string)
 }
 
 func (n *Notifier) BookingCanceledByHost(ctx context.Context, uid string) {
-	n.background(ctx, "booking cancellation emails not sent", func(nt notice, stamp time.Time) []email.Message {
+	n.background(ctx, "booking cancellation emails not sent", func(nt notice, stamp time.Time) []awsses.Message {
 		return cancellationMessages(nt, stamp, true)
 	}, uid)
 }
 
 func (n *Notifier) BookingCanceledByGuest(ctx context.Context, uid string) {
-	n.background(ctx, "booking cancellation emails not sent", func(nt notice, stamp time.Time) []email.Message {
+	n.background(ctx, "booking cancellation emails not sent", func(nt notice, stamp time.Time) []awsses.Message {
 		return cancellationMessages(nt, stamp, false)
 	}, uid)
 }
 
 func (n *Notifier) SeriesConfirmed(ctx context.Context, uids []string) {
-	n.backgroundSeries(ctx, "booking confirmation emails not sent", uids, func(nt notice, stamp time.Time) []email.Message {
+	n.backgroundSeries(ctx, "booking confirmation emails not sent", uids, func(nt notice, stamp time.Time) []awsses.Message {
 		ev := icsEvent{method: icsMethodRequest, sequence: sequenceBooked, stamp: stamp}
 		guestEv := ev
 		guestEv.url = nt.manageURL
-		out := []email.Message{guestConfirmed(nt, buildICS(nt, guestEv))}
+		out := []awsses.Message{guestConfirmed(nt, buildICS(nt, guestEv))}
 
 		for _, g := range nt.guests {
 			out = append(out, extraGuestConfirmed(nt, g, buildICS(nt, ev)))
@@ -96,12 +99,12 @@ func (n *Notifier) SeriesConfirmed(ctx context.Context, uids []string) {
 }
 
 func (n *Notifier) SeriesCanceled(ctx context.Context, uids []string, byHost bool) {
-	n.backgroundSeries(ctx, "booking cancellation emails not sent", uids, func(nt notice, stamp time.Time) []email.Message {
+	n.backgroundSeries(ctx, "booking cancellation emails not sent", uids, func(nt notice, stamp time.Time) []awsses.Message {
 		return cancellationMessages(nt, stamp, byHost)
 	})
 }
 
-func (n *Notifier) backgroundSeries(ctx context.Context, failMsg string, uids []string, build func(notice, time.Time) []email.Message) {
+func (n *Notifier) backgroundSeries(ctx context.Context, failMsg string, uids []string, build func(notice, time.Time) []awsses.Message) {
 	if len(uids) == 0 {
 		return
 	}
@@ -113,7 +116,11 @@ func (n *Notifier) backgroundSeries(ctx context.Context, failMsg string, uids []
 
 	ctx = context.WithoutCancel(ctx)
 
+	n.inflight.Add(1)
+
 	go func() {
+		defer n.inflight.Done()
+
 		ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 		defer cancel()
 
@@ -132,25 +139,14 @@ func (n *Notifier) backgroundSeries(ctx context.Context, failMsg string, uids []
 		first := all[0]
 		first.series = all
 		msgs := build(first, n.now().UTC())
-		failed := 0
-
-		for _, m := range msgs {
-			if err := n.send(ctx, m); err != nil {
-				failed++
-				slog.ErrorContext(ctx, "booking email not sent", slog.String("error", err.Error()))
-			}
-		}
-
-		if failed > 0 {
-			slog.ErrorContext(ctx, failMsg, slog.String("stage", "send"), slog.Int("failed", failed), slog.Int("total", len(msgs)))
-		}
+		n.deliver(ctx, failMsg, msgs)
 	}()
 }
 
-func cancellationMessages(nt notice, stamp time.Time, byHost bool) []email.Message {
+func cancellationMessages(nt notice, stamp time.Time, byHost bool) []awsses.Message {
 	event := icsEvent{method: icsMethodCancel, sequence: sequenceCanceled, stamp: stamp}
 	attachment := buildICS(nt, event)
-	out := make([]email.Message, 0, len(nt.guests)+len(nt.hosts)+1)
+	out := make([]awsses.Message, 0, len(nt.guests)+len(nt.hosts)+1)
 	if byHost {
 		guestEvent := event
 		guestEvent.url = nt.manageURL
@@ -166,10 +162,14 @@ func cancellationMessages(nt notice, stamp time.Time, byHost bool) []email.Messa
 	return out
 }
 
-func (n *Notifier) background(ctx context.Context, failMsg string, build func(notice, time.Time) []email.Message, uid string) {
+func (n *Notifier) background(ctx context.Context, failMsg string, build func(notice, time.Time) []awsses.Message, uid string) {
 	ctx = context.WithoutCancel(ctx)
 
+	n.inflight.Add(1)
+
 	go func() {
+		defer n.inflight.Done()
+
 		ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 		defer cancel()
 
@@ -180,27 +180,86 @@ func (n *Notifier) background(ctx context.Context, failMsg string, build func(no
 		}
 
 		msgs := build(nt, n.now().UTC())
-		failed := 0
-
-		for _, m := range msgs {
-			if err := n.send(ctx, m); err != nil {
-				failed++
-				slog.ErrorContext(ctx, "booking email not sent", slog.String("error", err.Error()))
-			}
-		}
-
-		if failed > 0 {
-			slog.ErrorContext(ctx, failMsg, slog.String("stage", "send"), slog.Int("failed", failed), slog.Int("total", len(msgs)))
-		}
+		n.deliver(ctx, failMsg, msgs)
 	}()
 }
 
-func (n *Notifier) send(ctx context.Context, m email.Message) error {
-	err := n.sender.Send(ctx, m)
-	if errors.Is(err, email.ErrRejected) && len(m.Attachments) > 0 {
+// Wait blocks until every email already queued has been sent or ctx ends. Call it on shutdown.
+func (n *Notifier) Wait(ctx context.Context) {
+	done := make(chan struct{})
+
+	go func() {
+		n.inflight.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-ctx.Done():
+		slog.Error("emails still sending at shutdown")
+	}
+}
+
+// deliver sends msgs with a few in flight at once, so one slow recipient cannot starve the rest.
+func (n *Notifier) deliver(ctx context.Context, failMsg string, msgs []awsses.Message) {
+	var failed atomic.Int32
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, sendConcurrency)
+
+	for _, m := range msgs {
+		slots <- struct{}{}
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+
+			if err := n.send(ctx, m); err != nil {
+				failed.Add(1)
+				slog.ErrorContext(ctx, "booking email not sent", slog.String("error", err.Error()))
+			}
+		}()
+	}
+
+	wg.Wait()
+
+	if f := failed.Load(); f > 0 {
+		slog.ErrorContext(ctx, failMsg, slog.String("stage", "send"), slog.Int("failed", int(f)), slog.Int("total", len(msgs)))
+	}
+}
+
+// send retries transient failures with backoff. A rejection is permanent for that message, so
+// it is not retried, except once without the calendar attachment, which is the usual cause.
+func (n *Notifier) send(ctx context.Context, m awsses.Message) error {
+	err := n.sendWithRetry(ctx, m)
+
+	if errors.Is(err, awsses.ErrRejected) && len(m.Attachments) > 0 {
 		slog.ErrorContext(ctx, "email with calendar invite was rejected by the mail provider", app.ErrAttr(err), slog.Int("attachments", len(m.Attachments)))
 		m.Attachments = nil
-		return n.sender.Send(ctx, m)
+		return n.sendWithRetry(ctx, m)
+	}
+
+	return err
+}
+
+func (n *Notifier) sendWithRetry(ctx context.Context, m awsses.Message) error {
+	var err error
+
+	for attempt := 0; attempt <= len(retryBackoff); attempt++ {
+		if attempt > 0 {
+			select {
+			case <-time.After(retryBackoff[attempt-1]):
+			case <-ctx.Done():
+				return err
+			}
+		}
+
+		err = n.sender.Send(ctx, m)
+		if err == nil || errors.Is(err, awsses.ErrRejected) {
+			return err
+		}
+
+		slog.WarnContext(ctx, "email send failed, will retry", slog.Int("attempt", attempt+1), app.ErrAttr(err))
 	}
 
 	return err

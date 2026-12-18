@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"backend/http/email"
+	"backend/http/awsses"
 )
 
 func TestBookingEmailsUseRecipientManagementLinks(t *testing.T) {
@@ -14,8 +14,8 @@ func TestBookingEmailsUseRecipientManagementLinks(t *testing.T) {
 		manageURL:       "http://localhost:3001/booking?uid=test-token",
 		hostBookingsURL: "http://localhost:3001/bookings",
 	}
-	host := hostBooked(n, person{email: "host@example.test"}, email.Attachment{})
-	guest := guestConfirmed(n, email.Attachment{})
+	host := hostBooked(n, person{email: "host@example.test"}, awsses.Attachment{})
+	guest := guestConfirmed(n, awsses.Attachment{})
 	for _, body := range []string{host.Text, host.HTML} {
 		if !strings.Contains(body, n.hostBookingsURL) || strings.Contains(body, n.manageURL) {
 			t.Error("host email should link to the host dashboard, not the guest management URL")
@@ -45,7 +45,7 @@ func TestCancellationNotifiesAdditionalGuests(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			messages := cancellationMessages(n, time.Now(), tc.byHost)
-			seen := map[string]email.Message{}
+			seen := map[string]awsses.Message{}
 			for _, m := range messages {
 				seen[m.To] = m
 			}

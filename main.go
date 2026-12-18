@@ -33,8 +33,8 @@ import (
 	"backend/config"
 	"backend/db"
 	"backend/db/repo"
+	"backend/http/awsses"
 	"backend/http/calendar_api"
-	"backend/http/email"
 	"backend/http/google_calendar"
 	"backend/http/integrations"
 	"backend/http/microsoft_calendar"
@@ -116,20 +116,36 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 	database := db.New(cfg.Database.URL)
 	e.GET("/health", health(database))
 
-	repository := repo.NewRepo(database)
+	repo := repo.New(database)
 
-	supabase := supabase.New(cfg.Supabase.URL, cfg.Supabase.ServiceRoleKey, timer)
-	emailSender := email.New(config.IsLocalEnv() && !cfg.Email.SendLocal, cfg.Email.From, cfg.Email.AccountID, cfg.Email.APIToken)
+	supabase := supabase.New(
+		cfg.Supabase.URL,
+		cfg.Supabase.ServiceRoleKey,
+		timer,
+	)
 
-	calendarService := calendar.NewService(repository, newCalendarClients(cfg, timer), cfg.Calendar.TokenKey, cfg.Auth, timer)
+	awsses, err := awsses.New(
+		config.IsLocalEnv() && !cfg.Email.SendLocal,
+		cfg.Email.From,
+		cfg.Email.AWSRegion,
+		cfg.Email.AWSAccessKeyID,
+		cfg.Email.AWSSecretAccessKey,
+	)
+	if err != nil {
+		slog.Error("email is not configured", app.ErrAttr(err))
+		os.Exit(1)
+	}
+
+	calendarClient := newCalendarClients(cfg, timer)
+	calendarService := calendar.NewService(repo, calendarClient, cfg.Calendar.TokenKey, cfg.Auth, timer)
 	zoomCredentials := integrations.Credentials{ClientID: cfg.Integrations.ZoomClientID, ClientSecret: cfg.Integrations.ZoomClientSecret, RedirectURL: cfg.Integrations.ZoomRedirectURL}
 	teamsCredentials := integrations.Credentials{ClientID: cfg.Calendar.OutlookClientID, ClientSecret: cfg.Calendar.OutlookClientSecret, RedirectURL: cfg.Integrations.TeamsRedirectURL}
 	stripeCredentials := integrations.Credentials{ClientID: cfg.Integrations.StripeClientID, ClientSecret: cfg.Integrations.StripeSecretKey, RedirectURL: cfg.Integrations.StripeRedirectURL}
 	integrationProviders := integrations.Providers(zoomCredentials, teamsCredentials, stripeCredentials)
 
-	integrationService := integration.NewService(repository, integrationProviders, cfg.Auth.StateKey, cfg.Calendar.TokenKey, cfg.Auth.FrontendURL, timer)
+	integrationService := integration.NewService(repo, integrationProviders, cfg.Auth.StateKey, cfg.Calendar.TokenKey, cfg.Auth.FrontendURL, timer)
 
-	authMiddleware := appMiddleware.New(supabase, repository, timer)
+	authMiddleware := appMiddleware.New(supabase, repo, timer)
 	requireAuth := authMiddleware.RequireAuth()
 	allowPendingMFA := authMiddleware.AllowPendingMFA()
 	requireRecentMFA := authMiddleware.RequireRecentMFA(cfg.Auth.StepUpWindow)
@@ -144,12 +160,12 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 	}
 
 	{
-		authHandler := auth.NewHandler(auth.NewService(repository))
+		authHandler := auth.NewHandler(auth.NewService(repo))
 		e.GET("/api/auth/session", authHandler.Session, allowPendingMFA)
 	}
 
 	{
-		eventTypeService := event_type.NewService(repository, timer, integrationService, integrationService, storage.New(cfg.Supabase.URL, cfg.Supabase.ServiceRoleKey))
+		eventTypeService := event_type.NewService(repo, timer, integrationService, integrationService, storage.New(cfg.Supabase.URL, cfg.Supabase.ServiceRoleKey))
 		eventTypeHandler := event_type.NewHandler(eventTypeService)
 
 		e.GET("/api/event-type", eventTypeHandler.List, requireAuth)
@@ -162,7 +178,7 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 	}
 
 	{
-		availabilityService := availability.NewService(repository, timer)
+		availabilityService := availability.NewService(repo, timer)
 		availabilityHandler := availability.NewHandler(availabilityService)
 
 		e.GET("/api/schedule", availabilityHandler.List, requireAuth)
@@ -174,7 +190,7 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 	}
 
 	{
-		timeOffService := timeoff.NewService(repository, timer)
+		timeOffService := timeoff.NewService(repo, timer)
 		timeOffHandler := timeoff.NewHandler(timeOffService)
 
 		e.GET("/api/time-off", timeOffHandler.List, requireAuth)
@@ -184,7 +200,7 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 		e.POST("/api/time-off/:id/delete", timeOffHandler.Delete, middleware.BodyLimit("1K"), requireAuth)
 	}
 
-	bookingNotifier := notify.New(repository, emailSender, cfg.Auth.FrontendURL, timer)
+	bookingNotifier := notify.New(repo, awsses, cfg.Auth.FrontendURL, timer)
 
 	{
 		calendarHandler := calendar.NewHandler(calendarService)
@@ -210,8 +226,8 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 		}
 
 		payments := booking.Payments{Accounts: integrationService, Gateway: stripeClient, FrontendURL: cfg.Auth.FrontendURL}
-		busy := []booking.BusyFunc{repository.TimeOffSpans, calendarService.Busy}
-		bookingService := booking.NewService(repository, repository, repository, bookingNotifier, calendarService, integrationService, payments, busy, timer)
+		busy := []booking.BusyFunc{repo.TimeOffSpans, calendarService.Busy}
+		bookingService := booking.NewService(repo, repo, repo, bookingNotifier, calendarService, integrationService, payments, busy, timer)
 		bookingHandler := booking.NewHandler(bookingService)
 
 		e.GET("/api/booking", bookingHandler.List, requireAuth)
@@ -233,7 +249,7 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 
 	{
 		profilePhotoStorage := storage.New(cfg.Supabase.URL, cfg.Supabase.ServiceRoleKey)
-		userService := user.NewService(repository, repository, supabase, profilePhotoStorage, timer)
+		userService := user.NewService(repo, repo, supabase, profilePhotoStorage, timer)
 		userHandler := user.NewHandler(userService)
 
 		e.POST("/api/me/onboarding", userHandler.CompleteOnboarding, middleware.BodyLimit("1K"), requireAuth)
@@ -245,17 +261,21 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 	}
 
 	{
-		insightsService := insights.NewService(repository, timer)
+		insightsService := insights.NewService(repo, timer)
 		insightsHandler := insights.NewHandler(insightsService)
 		e.GET("/api/insights/bookings", insightsHandler.Bookings, requireAuth)
 	}
 
 	{
-		paymentHandler := payment.NewHandler(payment.NewService(repository))
+		paymentHandler := payment.NewHandler(payment.NewService(repo))
 		e.GET("/api/payment", paymentHandler.History, requireAuth)
 	}
 
 	return e, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), gracefulShutdownDuration)
+		defer cancel()
+
+		bookingNotifier.Wait(ctx)
 		database.Close()
 	}
 }

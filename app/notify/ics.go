@@ -4,11 +4,11 @@ import (
 	"strconv"
 	"strings"
 
-	"backend/http/email"
+	"backend/http/awsses"
 	"backend/ics"
 )
 
-func buildICS(nt notice, ev icsEvent) email.Attachment {
+func buildICS(nt notice, ev icsEvent) awsses.Attachment {
 	status := "CONFIRMED"
 	filename := "invite.ics"
 
@@ -74,7 +74,7 @@ func buildICS(nt notice, ev icsEvent) email.Attachment {
 
 	line("END:VCALENDAR")
 
-	return email.Attachment{
+	return awsses.Attachment{
 		Filename:    filename,
 		ContentType: "text/calendar; charset=utf-8; method=" + ev.method,
 		Content:     []byte(b.String()),

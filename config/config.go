@@ -59,9 +59,11 @@ type Supabase struct {
 
 type Email struct {
 	From      string `env:"EMAIL_FROM"`
-	AccountID string `env:"CLOUDFLARE_ACCOUNT_ID"`
-	APIToken  string `env:"CLOUDFLARE_EMAIL_API_TOKEN"`
+	AWSRegion string `env:"AWS_REGION"`
 	SendLocal bool   `env:"EMAIL_SEND_IN_LOCAL" envDefault:"false"`
+
+	AWSAccessKeyID     string `env:"AWS_ACCESS_KEY_ID"`
+	AWSSecretAccessKey string `env:"AWS_SECRET_ACCESS_KEY"`
 }
 
 type Auth struct {

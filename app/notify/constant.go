@@ -3,7 +3,8 @@ package notify
 import "time"
 
 const (
-	sendTimeout = 60 * time.Second
+	sendTimeout     = 90 * time.Second
+	sendConcurrency = 4
 
 	icsMethodRequest = "REQUEST"
 	icsMethodCancel  = "CANCEL"
@@ -20,6 +21,8 @@ const (
 	defaultZone = "UTC"
 	productName = "calendy.io"
 )
+
+var retryBackoff = []time.Duration{time.Second, 3 * time.Second}
 
 var locationLabels = map[string]string{
 	"google-meet":     "Google Meet",

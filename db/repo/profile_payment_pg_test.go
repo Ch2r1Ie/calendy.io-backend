@@ -67,7 +67,7 @@ func TestDeleteUserPaymentGuards(t *testing.T) {
 				}
 			}
 			called := false
-			err = NewRepo(db).DeleteUser(ctx, userID, func(context.Context) error { called = true; return nil })
+			err = New(db).DeleteUser(ctx, userID, func(context.Context) error { called = true; return nil })
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("got %v; want %v", err, tc.want)
 			}
