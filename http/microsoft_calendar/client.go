@@ -49,18 +49,9 @@ func (c *client) Exchange(ctx context.Context, code, verifier string) (calendar_
 		return calendar_api.Grant{}, calendar_api.ErrRejected
 	}
 
-	var me graphMe
-
-	if err := c.do(ctx, http.MethodGet, graphURL+"/me?$select=id,mail,userPrincipalName", tok.AccessToken, nil, &me); err != nil {
+	subject, email, err := c.Identify(ctx, tok.AccessToken)
+	if err != nil {
 		return calendar_api.Grant{}, err
-	}
-
-	if me.Mail == "" {
-		me.Mail = me.Principal
-	}
-
-	if me.ID == "" || me.Mail == "" {
-		return calendar_api.Grant{}, calendar_api.ErrRejected
 	}
 
 	granted, _ := tok.Extra("scope").(string)
@@ -68,7 +59,27 @@ func (c *client) Exchange(ctx context.Context, code, verifier string) (calendar_
 		return calendar_api.Grant{}, calendar_api.ErrRejected
 	}
 
-	return calendar_api.Grant{Subject: me.ID, Email: me.Mail, AccessToken: tok.AccessToken, RefreshToken: tok.RefreshToken, Expiry: tok.Expiry, Scopes: scopes}, nil
+	return calendar_api.Grant{Subject: subject, Email: email, AccessToken: tok.AccessToken, RefreshToken: tok.RefreshToken, Expiry: tok.Expiry, Scopes: scopes}, nil
+}
+
+// Identify returns the Microsoft account behind an access token, so a token that came from
+// signing in can be saved as a calendar connection.
+func (c *client) Identify(ctx context.Context, accessToken string) (string, string, error) {
+	var me graphMe
+
+	if err := c.do(ctx, http.MethodGet, graphURL+"/me?$select=id,mail,userPrincipalName", accessToken, nil, &me); err != nil {
+		return "", "", err
+	}
+
+	if me.Mail == "" {
+		me.Mail = me.Principal
+	}
+
+	if me.ID == "" || me.Mail == "" {
+		return "", "", calendar_api.ErrRejected
+	}
+
+	return me.ID, me.Mail, nil
 }
 
 func (c *client) Refresh(ctx context.Context, refresh string) (calendar_api.Token, error) {

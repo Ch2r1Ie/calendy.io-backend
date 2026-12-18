@@ -156,6 +156,7 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 		e.GET("/api/integration", integrationHandler.List, requireAuth)
 		e.POST("/api/integration/:provider/start", integrationHandler.Start, middleware.BodyLimit("1K"), requireAuth)
 		e.GET("/api/integration/:provider/callback", integrationHandler.Callback)
+		e.POST("/api/integration/:provider/adopt", integrationHandler.Adopt, middleware.BodyLimit("8K"), requireAuth)
 		e.POST("/api/integration/:provider/disconnect", integrationHandler.Disconnect, middleware.BodyLimit("1K"), requireAuth)
 	}
 
@@ -209,6 +210,7 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 		e.GET("/api/calendar/busy", calendarHandler.Busy, requireAuth)
 		e.POST("/api/calendar/:provider/start", calendarHandler.Start, middleware.BodyLimit("1K"), requireAuth)
 		e.GET("/api/calendar/:provider/callback", calendarHandler.Callback)
+		e.POST("/api/calendar/:provider/adopt", calendarHandler.Adopt, middleware.BodyLimit("8K"), requireAuth)
 		e.POST("/api/calendar/:provider/calendars", calendarHandler.SaveCalendars, middleware.BodyLimit("32K"), requireAuth)
 		e.POST("/api/calendar/:provider/refresh", calendarHandler.Refresh, middleware.BodyLimit("1K"), requireAuth)
 		e.POST("/api/calendar/:provider/disconnect", calendarHandler.Disconnect, middleware.BodyLimit("1K"), requireAuth)

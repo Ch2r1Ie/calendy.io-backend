@@ -124,26 +124,38 @@ func (s *Service) finishCallback(ctx context.Context, id string, req CallbackReq
 		return callbackErrScope
 	}
 
-	if len(grant.Subject) > maxSubjectBytes || len(grant.Email) > maxEmailBytes {
+	if err := s.persistGrant(ctx, st.UserID, id, p, grant); err != nil {
 		return callbackErrFailed
 	}
 
-	lctx, lcancel := context.WithTimeout(ctx, providerCallTimeout)
-	defer lcancel()
+	return ""
+}
+
+// persistGrant lists the account's calendars, saves the connection and primes the caches.
+// It is shared by the OAuth callback and by Adopt.
+func (s *Service) persistGrant(ctx context.Context, userID int64, id string, p provider, grant calendar_api.Grant) error {
+	if len(grant.Subject) > maxSubjectBytes || len(grant.Email) > maxEmailBytes {
+		return &app.Err_InvalidRequest
+	}
+
+	lctx, cancel := context.WithTimeout(ctx, providerCallTimeout)
+	defer cancel()
+
 	list, err := p.client.Calendars(lctx, grant.AccessToken)
 	if err != nil {
 		slog.ErrorContext(ctx, "failed to list the calendars of the connected account", app.ErrAttr(err), slog.String("provider", id))
-		return callbackErrFailed
+		return err
 	}
 
-	if err := s.saveGrant(ctx, st.UserID, id, grant, list, s.now().UTC()); err != nil {
+	if err := s.saveGrant(ctx, userID, id, grant, list, s.now().UTC()); err != nil {
 		slog.ErrorContext(ctx, "failed to save the calendar connection", app.ErrAttr(err), slog.String("provider", id))
-		return callbackErrFailed
+		return err
 	}
 
-	s.storeToken(st.UserID, id, grant.AccessToken, grant.Expiry)
-	s.forgetBusy(st.UserID)
-	return ""
+	s.storeToken(userID, id, grant.AccessToken, grant.Expiry)
+	s.forgetBusy(userID)
+
+	return nil
 }
 
 func (s *Service) saveGrant(ctx context.Context, userID int64, id string, grant calendar_api.Grant, list []calendar_api.Calendar, now time.Time) error {
@@ -199,4 +211,54 @@ func hasScopes(granted []string) bool {
 	}
 
 	return true
+}
+
+// Adopt saves the refresh token a user received when signing in with Google or Microsoft as
+// their calendar connection, so they do not have to connect the same account a second time.
+// The token is refreshed with this backend's own OAuth client first: a token issued to a
+// different client cannot be refreshed here, and is rejected instead of saved.
+func (s *Service) Adopt(ctx context.Context, userID int64, id, refreshToken string) (bool, error) {
+	p, ok := s.provider(id)
+	if !ok || !p.oauth {
+		return false, &app.Err_NotFound
+	}
+
+	if refreshToken == "" {
+		return false, &app.Err_InvalidRequest
+	}
+
+	conn, err := s.repo.CalendarConnection(ctx, userID, id)
+	if err == nil && conn.Status == repo.CalendarStatusOK {
+		return false, nil
+	}
+
+	if err != nil && !errors.Is(err, repo.ErrNotFound) {
+		return false, technical(ctx, "failed to check the existing calendar connection", err)
+	}
+
+	xctx, cancel := context.WithTimeout(ctx, providerCallTimeout)
+	defer cancel()
+
+	token, err := p.client.Refresh(xctx, refreshToken)
+	if err != nil {
+		slog.InfoContext(ctx, "sign-in tokens cannot be used for the calendar connection", app.ErrAttr(err), slog.String("provider", id))
+		return false, &app.Err_CalendarAuth
+	}
+
+	if token.RefreshToken == "" {
+		token.RefreshToken = refreshToken
+	}
+
+	subject, email, err := p.client.Identify(xctx, token.AccessToken)
+	if err != nil {
+		slog.InfoContext(ctx, "failed to identify the signed-in calendar account", app.ErrAttr(err), slog.String("provider", id))
+		return false, &app.Err_CalendarAuth
+	}
+
+	grant := calendar_api.Grant{RefreshToken: token.RefreshToken, AccessToken: token.AccessToken, Expiry: token.Expiry, Subject: subject, Email: email}
+	if err := s.persistGrant(ctx, userID, id, p, grant); err != nil {
+		return false, &app.Err_CalendarAuth
+	}
+
+	return true, nil
 }

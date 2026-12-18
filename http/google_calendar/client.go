@@ -94,6 +94,30 @@ func (c *client) Refresh(ctx context.Context, refreshToken string) (calendar_api
 	}, nil
 }
 
+// Identify returns the Google account behind an access token, so a token that came from
+// signing in can be saved as a calendar connection.
+func (c *client) Identify(ctx context.Context, accessToken string) (string, string, error) {
+	var info struct {
+		Sub   string `json:"sub"`
+		Email string `json:"email"`
+	}
+
+	request := httpx.Request{Method: http.MethodGet, URL: userInfoURL, Bearer: accessToken}
+	if err := httpx.Do(ctx, c.http, request, &info); err != nil {
+		if errors.Is(err, httpx.ErrUnauthorized) {
+			return "", "", calendar_api.ErrUnauthorized
+		}
+
+		return "", "", fmt.Errorf("google calendar: identify: %w", err)
+	}
+
+	if info.Sub == "" || info.Email == "" {
+		return "", "", calendar_api.ErrRejected
+	}
+
+	return info.Sub, info.Email, nil
+}
+
 func (c *client) Revoke(ctx context.Context, token string) error {
 	request := httpx.Request{Method: http.MethodPost, URL: revokeURL, Form: url.Values{"token": {token}}}
 	err := httpx.Do(ctx, c.http, request, nil)

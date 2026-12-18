@@ -20,6 +20,7 @@ import (
 type Client interface {
 	AuthURL(string, string) (string, error)
 	Exchange(context.Context, string, string) (Grant, error)
+	Adopt(context.Context, string) (Grant, error)
 }
 
 type MeetingClient interface {
@@ -138,7 +139,7 @@ func (c *client) Exchange(ctx context.Context, code, verifier string) (Grant, er
 		return Grant{}, err
 	}
 
-	if grant.AccountID == "" || len(grant.AccountID) > maxAccountIDLen || len(grant.AccountName) > maxAccountNameLen {
+	if !validAccount(grant) {
 		return Grant{}, errProvider
 	}
 
@@ -147,6 +148,44 @@ func (c *client) Exchange(ctx context.Context, code, verifier string) (Grant, er
 	}
 
 	return grant, nil
+}
+
+// Adopt turns a refresh token issued at sign-in into a connection grant. Only Microsoft Teams
+// supports it. The token is refreshed with this client first, which proves it was issued to
+// the same application and carries the meeting scope.
+func (c *client) Adopt(ctx context.Context, refreshToken string) (Grant, error) {
+	if c.provider.ID != providerTeams || refreshToken == "" {
+		return Grant{}, errProvider
+	}
+
+	token, err := httpx.Refresh(ctx, c.http, c.oauth, refreshToken)
+	if err != nil || token.AccessToken == "" {
+		return Grant{}, errProvider
+	}
+
+	scope, _ := token.Extra("scope").(string)
+	if !strings.Contains(strings.ToLower(scope), teamsMeetingScope) {
+		return Grant{}, errProvider
+	}
+
+	grant := Grant{AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, Expiry: token.Expiry}
+	if grant.RefreshToken == "" {
+		grant.RefreshToken = refreshToken
+	}
+
+	if err := c.loadProfile(ctx, &grant); err != nil {
+		return Grant{}, err
+	}
+
+	if !validAccount(grant) {
+		return Grant{}, errProvider
+	}
+
+	return grant, nil
+}
+
+func validAccount(g Grant) bool {
+	return g.AccountID != "" && len(g.AccountID) <= maxAccountIDLen && len(g.AccountName) <= maxAccountNameLen
 }
 
 func (c *client) exchangeToken(ctx context.Context, code, verifier string) (*oauth2.Token, error) {

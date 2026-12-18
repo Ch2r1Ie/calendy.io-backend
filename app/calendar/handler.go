@@ -92,6 +92,23 @@ func (h *Handler) Callback(c echo.Context) error {
 	return c.Redirect(http.StatusFound, location)
 }
 
+func (h *Handler) Adopt(c echo.Context) error {
+	c.Response().Header().Set("Cache-Control", "no-store")
+
+	var req AdoptRequest
+
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
+	}
+
+	connected, err := h.svc.Adopt(c.Request().Context(), middleware.UserID(c), c.Param("provider"), req.RefreshToken)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
+	}
+
+	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(AdoptResponse{Connected: connected}))
+}
+
 func (h *Handler) SaveCalendars(c echo.Context) error {
 	var req SaveCalendarsRequest
 

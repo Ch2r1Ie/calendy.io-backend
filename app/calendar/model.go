@@ -39,6 +39,14 @@ type EventRef struct {
 	MeetURL    string
 }
 
+type AdoptRequest struct {
+	RefreshToken string `json:"refreshToken"`
+}
+
+type AdoptResponse struct {
+	Connected bool `json:"connected"`
+}
+
 type StartRequest struct {
 	ReturnTo string `json:"returnTo"`
 }

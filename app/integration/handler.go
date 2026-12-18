@@ -69,3 +69,28 @@ func (h *Handler) Disconnect(c echo.Context) error {
 
 	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(struct{}{}))
 }
+
+type adoptResponse struct {
+	Connected bool `json:"connected"`
+}
+
+type adoptRequest struct {
+	RefreshToken string `json:"refreshToken"`
+}
+
+func (h *Handler) Adopt(c echo.Context) error {
+	c.Response().Header().Set("Cache-Control", "no-store")
+
+	var req adoptRequest
+
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
+	}
+
+	connected, err := h.svc.Adopt(c.Request().Context(), middleware.UserID(c), c.Param("provider"), req.RefreshToken)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
+	}
+
+	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(adoptResponse{Connected: connected}))
+}

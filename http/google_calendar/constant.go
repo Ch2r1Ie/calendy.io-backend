@@ -3,10 +3,11 @@ package google_calendar
 import "time"
 
 const (
-	authURL   = "https://accounts.google.com/o/oauth2/v2/auth"
-	tokenURL  = "https://oauth2.googleapis.com/token"
-	revokeURL = "https://oauth2.googleapis.com/revoke"
-	apiURL    = "https://www.googleapis.com/calendar/v3"
+	authURL     = "https://accounts.google.com/o/oauth2/v2/auth"
+	tokenURL    = "https://oauth2.googleapis.com/token"
+	revokeURL   = "https://oauth2.googleapis.com/revoke"
+	apiURL      = "https://www.googleapis.com/calendar/v3"
+	userInfoURL = "https://openidconnect.googleapis.com/v1/userinfo"
 
 	calendarListPath = "/users/me/calendarList"
 	freeBusyPath     = "/freeBusy"

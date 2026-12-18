@@ -120,13 +120,51 @@ func (s *Service) connect(ctx context.Context, provider, code, nonce, cookie str
 		return mapError(err)
 	}
 
+	return s.store(ctx, st.UserID, provider, grant)
+}
+
+func (s *Service) store(ctx context.Context, userID int64, provider string, grant integrations.Grant) error {
 	encrypted, err := s.seal(grant)
 	if err != nil {
 		return err
 	}
 
-	connection := repo.IntegrationConnection{UserID: st.UserID, Provider: provider, AccountID: grant.AccountID, AccountName: grant.AccountName, CredentialsEnc: encrypted, Status: statusConnected, UpdatedAt: s.now().UTC()}
+	connection := repo.IntegrationConnection{UserID: userID, Provider: provider, AccountID: grant.AccountID, AccountName: grant.AccountName, CredentialsEnc: encrypted, Status: statusConnected, UpdatedAt: s.now().UTC()}
+
 	return s.repo.SaveIntegrationConnection(ctx, connection)
+}
+
+// Adopt saves the Microsoft refresh token received at sign-in as the Teams connection, so the
+// user does not have to connect the same account again. It does nothing when already connected.
+func (s *Service) Adopt(ctx context.Context, userID int64, provider, refreshToken string) (bool, error) {
+	if provider != providerTeams || !s.configured(provider) {
+		return false, &app.Err_NotFound
+	}
+
+	if refreshToken == "" {
+		return false, &app.Err_InvalidRequest
+	}
+
+	if row, err := s.repo.IntegrationConnection(ctx, userID, provider); err == nil && row.Status == statusConnected {
+		return false, nil
+	} else if err != nil && !errors.Is(err, repo.ErrNotFound) {
+		return false, mapError(err)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+
+	grant, err := s.providers[provider].Adopt(ctx, refreshToken)
+	if err != nil {
+		slog.InfoContext(ctx, "sign-in tokens cannot be used for the meeting connection", app.ErrAttr(err), slog.String("provider", provider))
+		return false, &app.Err_CalendarAuth
+	}
+
+	if err := s.store(ctx, userID, provider, grant); err != nil {
+		return false, mapError(err)
+	}
+
+	return true, nil
 }
 
 func (s *Service) seal(grant integrations.Grant) ([]byte, error) {
