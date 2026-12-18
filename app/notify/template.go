@@ -73,11 +73,6 @@ func detailRows(nt notice, zone string) []row {
 		{"Hosts", hostNames(nt.hosts)},
 	}
 
-	if len(nt.series) > 1 {
-		rows[1] = row{"First session", rows[1].value}
-		rows = append(rows, row{"Sessions", sessionList(nt, loc, name)})
-	}
-
 	if nt.where != "" {
 		rows = append(rows, row{"Where", nt.where})
 	}
@@ -229,15 +224,4 @@ func orNone(s string) string {
 
 func oneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
-}
-
-func sessionList(nt notice, loc *time.Location, zone string) string {
-	lines := make([]string, len(nt.series))
-
-	for i, e := range nt.series {
-		start, end := e.start.In(loc), e.end.In(loc)
-		lines[i] = strconv.Itoa(i+1) + ". " + start.Format(dateLayout) + ", " + start.Format(timeLayout) + " - " + end.Format(timeLayout)
-	}
-
-	return strconv.Itoa(len(nt.series)) + " sessions (" + zone + ")\n" + strings.Join(lines, "\n")
 }

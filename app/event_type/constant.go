@@ -26,9 +26,6 @@ const (
 	defaultMinNoticeMinutes = 0
 	maxMinNoticeMinutes     = 43200
 	maxBufferMinutes        = 120
-	maxRecurringInterval    = 4
-	minRecurringSessions    = 2
-	maxRecurringSessions    = 26
 	maxAddons               = 10
 	maxAddonNameRunes       = 60
 	maxConfirmationRunes    = 500

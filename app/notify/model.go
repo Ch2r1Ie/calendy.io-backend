@@ -27,7 +27,6 @@ type notice struct {
 	hosts           []person
 	manageURL       string
 	hostBookingsURL string
-	series          []notice
 }
 
 type icsEvent struct {

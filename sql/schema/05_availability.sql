@@ -12,3 +12,8 @@ CREATE TABLE schedules (
 
 CREATE INDEX schedules_user_id_idx ON schedules (user_id);
 CREATE UNIQUE INDEX schedules_one_default_per_user ON schedules (user_id) WHERE is_default;
+
+-- A link may use one of the owner's schedules instead of their default. NULL = the default
+-- schedule. Added here, not in 04_event_type.sql, because schedules is created after event_types.
+ALTER TABLE event_types ADD COLUMN IF NOT EXISTS schedule_id bigint REFERENCES schedules (id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS event_types_schedule_id_idx ON event_types (schedule_id) WHERE schedule_id IS NOT NULL;

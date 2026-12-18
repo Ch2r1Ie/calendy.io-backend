@@ -196,11 +196,6 @@ func (s *Service) buildEventType(ctx context.Context, userID int64, req CreateRe
 		return repo.TblEventType{}, &app.Err_InvalidRequest
 	}
 
-	recurringInterval, recurringMax, ok := checkRecurring(req.Recurring, payment.PriceCents > 0 || seats.PerSlot > 0)
-	if !ok {
-		return repo.TblEventType{}, &app.Err_InvalidRequest
-	}
-
 	addons, ok := checkAddons(req.Addons, payment.PriceCents > 0, payment.Currency)
 	if !ok {
 		return repo.TblEventType{}, &app.Err_InvalidRequest
@@ -257,42 +252,71 @@ func (s *Service) buildEventType(ctx context.Context, userID int64, req CreateRe
 		return repo.TblEventType{}, err
 	}
 
+	scheduleID, err := s.checkSchedule(ctx, userID, req.ScheduleID)
+	if err != nil {
+		return repo.TblEventType{}, err
+	}
+
 	eventType := repo.TblEventType{
-		UserID:                 userID,
-		Title:                  title,
-		Slug:                   slug,
-		Description:            description,
-		DurationMinutes:        req.DurationMinutes,
-		Kind:                   req.Kind,
-		TimeZone:               timeZone,
-		Location:               req.Location,
-		LocationURL:            locationURL,
-		LocationAddress:        locationAddress,
-		LocationOptions:        encodedOptions,
-		PriceCents:             payment.PriceCents,
-		Currency:               payment.Currency,
-		SeatsPerSlot:           seats.PerSlot,
-		SeatsShowAttendees:     seats.ShowAttendees,
-		SeatsShowAvailability:  seats.ShowAvailability,
-		Questions:              encodedQuestions,
-		DurationOptions:        encodedDurations,
-		MinNoticeMinutes:       notice,
-		BufferBeforeMinutes:    bufferBefore,
-		BufferAfterMinutes:     bufferAfter,
-		RecurringIntervalWeeks: recurringInterval,
-		RecurringMax:           recurringMax,
-		Addons:                 encodedAddons,
-		DurationPrices:         encodedPrices,
-		CheckoutMethods:        encodedMethods,
-		CheckoutTitle:          payment.Checkout.Title,
-		CheckoutMessage:        payment.Checkout.Message,
-		CheckoutImageURL:       payment.Checkout.ImageURL,
-		DateRules:              encodedDates,
-		ConfirmationMessage:    confirmation,
-		ConfirmationTitle:      confirmationTitle,
+		UserID:                userID,
+		Title:                 title,
+		Slug:                  slug,
+		Description:           description,
+		DurationMinutes:       req.DurationMinutes,
+		Kind:                  req.Kind,
+		TimeZone:              timeZone,
+		Location:              req.Location,
+		LocationURL:           locationURL,
+		LocationAddress:       locationAddress,
+		LocationOptions:       encodedOptions,
+		PriceCents:            payment.PriceCents,
+		Currency:              payment.Currency,
+		SeatsPerSlot:          seats.PerSlot,
+		SeatsShowAttendees:    seats.ShowAttendees,
+		SeatsShowAvailability: seats.ShowAvailability,
+		Questions:             encodedQuestions,
+		DurationOptions:       encodedDurations,
+		MinNoticeMinutes:      notice,
+		BufferBeforeMinutes:   bufferBefore,
+		BufferAfterMinutes:    bufferAfter,
+		Addons:                encodedAddons,
+		DurationPrices:        encodedPrices,
+		CheckoutMethods:       encodedMethods,
+		CheckoutTitle:         payment.Checkout.Title,
+		CheckoutMessage:       payment.Checkout.Message,
+		CheckoutImageURL:      payment.Checkout.ImageURL,
+		DateRules:             encodedDates,
+		ConfirmationMessage:   confirmation,
+		ConfirmationTitle:     confirmationTitle,
+		ScheduleID:            scheduleID,
 	}
 
 	return eventType, nil
+}
+
+// checkSchedule resolves the schedule a link should use. Empty means the owner's default.
+// A schedule that is not the owner's is rejected.
+func (s *Service) checkSchedule(ctx context.Context, userID int64, raw string) (*int64, error) {
+	if raw == "" {
+		return nil, nil
+	}
+
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return nil, &app.Err_InvalidRequest
+	}
+
+	if _, err := s.repo.Schedule(ctx, userID, id); err != nil {
+		if errors.Is(err, repo.ErrNotFound) {
+			return nil, &app.Err_InvalidRequest
+		}
+
+		slog.ErrorContext(ctx, "failed to check the link's schedule", app.ErrAttr(err), slog.Int64("user_id", userID))
+
+		return nil, err
+	}
+
+	return &id, nil
 }
 
 func (s *Service) locationOptions(ctx context.Context, userID int64, options []repo.MeetingLocation, primary repo.MeetingLocation) ([]byte, error) {
@@ -519,12 +543,20 @@ func toEventType(row repo.TblEventType) EventType {
 		MinNoticeMinutes:    row.MinNoticeMinutes,
 		BufferBeforeMinutes: row.BufferBeforeMinutes,
 		BufferAfterMinutes:  row.BufferAfterMinutes,
-		Recurring:           toRecurring(row),
 		Addons:              repo.ParseAddons(row.Addons),
 		Dates:               repo.ParseDateRules(row.DateRules),
 		ConfirmationMessage: row.ConfirmationMessage,
 		ConfirmationTitle:   row.ConfirmationTitle,
+		ScheduleID:          scheduleIDString(row.ScheduleID),
 	}
+}
+
+func scheduleIDString(id *int64) string {
+	if id == nil {
+		return ""
+	}
+
+	return strconv.FormatInt(*id, 10)
 }
 
 func toPayment(row repo.TblEventType) *Payment {
@@ -821,28 +853,6 @@ func checkBuffer(v *int) (int, bool) {
 	}
 
 	return *v, *v >= 0 && *v <= maxBufferMinutes
-}
-
-func checkRecurring(r *Recurring, paidOrSeated bool) (int, int, bool) {
-	if r == nil {
-		return 0, 0, true
-	}
-
-	if paidOrSeated ||
-		r.IntervalWeeks < 1 || r.IntervalWeeks > maxRecurringInterval ||
-		r.MaxOccurrences < minRecurringSessions || r.MaxOccurrences > maxRecurringSessions {
-		return 0, 0, false
-	}
-
-	return r.IntervalWeeks, r.MaxOccurrences, true
-}
-
-func toRecurring(row repo.TblEventType) *Recurring {
-	if row.RecurringMax == 0 {
-		return nil
-	}
-
-	return &Recurring{IntervalWeeks: row.RecurringIntervalWeeks, MaxOccurrences: row.RecurringMax}
 }
 
 func checkAddons(in []repo.Addon, paid bool, currency string) ([]repo.Addon, bool) {

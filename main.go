@@ -243,7 +243,6 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 		e.GET("/api/public/user/:handle", bookingHandler.PublicUser)
 		e.GET("/api/public/user/:handle/link/:link", bookingHandler.PublicUserLink)
 		e.GET("/api/public/user/:handle/link/:link/slots", bookingHandler.UserSlots)
-		e.GET("/api/public/user/:handle/link/:link/occurrences", bookingHandler.Occurrences)
 		e.POST("/api/public/user/:handle/link/:link/book", bookingHandler.BookUser, middleware.BodyLimit("64K"))
 
 		e.POST("/api/stripe/webhook", bookingHandler.StripeWebhook, middleware.BodyLimit("256K"))

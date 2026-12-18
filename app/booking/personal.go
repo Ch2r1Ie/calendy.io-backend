@@ -117,18 +117,6 @@ func (s *Service) BookUser(ctx context.Context, handle, slug string, req BookReq
 		LocationOption: locationOption,
 	}
 
-	if req.Occurrences > 1 {
-		if len(req.Addons) > 0 {
-			return BookResponse{}, &app.Err_InvalidRequest
-		}
-
-		if _, err := s.paymentAccount(ctx, e); err != nil {
-			return BookResponse{}, err
-		}
-
-		return s.bookUserSeries(ctx, u, e, o, g, tpl, selected, req.Occurrences)
-	}
-
 	now := s.now().UTC()
 
 	total := priceFor(e, minutes)
@@ -201,6 +189,7 @@ func (s *Service) BookUser(ctx context.Context, handle, slug string, req BookReq
 func userOffer(u repo.TblUser, e repo.TblEventType, minutes int) offer {
 	return offer{
 		userID:    u.ID,
+		schedule:  e.ScheduleID,
 		dur:       time.Duration(minutes) * time.Minute,
 		rule:      linkSeatRule(e),
 		showSeats: e.SeatsShowAvailability,
@@ -333,7 +322,6 @@ func publicEventType(e repo.TblEventType, options []repo.MeetingLocation) Public
 		Confirmation:      e.ConfirmationMessage,
 		ConfirmationTitle: e.ConfirmationTitle,
 		Seats:             publicSeats(e),
-		Recurring:         publicRecurring(e),
 		Addons:            repo.ParseAddons(e.Addons),
 		Questions:         visibleQuestions(repo.ParseQuestions(e.Questions)),
 	}
@@ -411,39 +399,4 @@ func linkZone(name string) *time.Location {
 	}
 
 	return zone
-}
-
-func publicRecurring(e repo.TblEventType) *PublicRecurring {
-	if e.RecurringMax == 0 {
-		return nil
-	}
-
-	return &PublicRecurring{IntervalWeeks: e.RecurringIntervalWeeks, MaxOccurrences: e.RecurringMax}
-}
-
-func (s *Service) bookUserSeries(ctx context.Context, u repo.TblUser, e repo.TblEventType, o offer, g guest, tpl repo.TblBooking, selected repo.MeetingLocation, count int) (BookResponse, error) {
-	startsAt, err := seriesStarts(linkRecurrence(e), o, g.start, count)
-	if err != nil {
-		return BookResponse{}, err
-	}
-
-	bs, err := s.bookSeries(ctx, o, g, tpl, startsAt)
-	if err != nil {
-		return BookResponse{}, err
-	}
-
-	place := bookedPlace{location: selected.Type, address: selected.Address, url: selected.URL}
-	s.bookedSeries(ctx, bs, []int64{u.ID}, place)
-
-	first := bs[0]
-
-	return BookResponse{
-		UID:         first.UID,
-		Start:       first.StartAt.UTC(),
-		End:         first.EndAt.UTC(),
-		Hosts:       []string{u.Name},
-		LocationURL: selected.URL,
-		Status:      first.Status,
-		Sessions:    sessions(bs),
-	}, nil
 }

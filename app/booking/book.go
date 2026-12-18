@@ -19,6 +19,7 @@ import (
 
 type offer struct {
 	userID    int64
+	schedule  *int64
 	dur       time.Duration
 	rule      *seatRule
 	showSeats bool
@@ -167,7 +168,7 @@ func (s *Service) checkSlot(ctx context.Context, o offer, start, now time.Time, 
 		return &app.Err_SlotUnavailable
 	}
 
-	host, found, _, err := s.slotHost(ctx, o.userID, start, start.Add(o.dur), false, nil)
+	host, found, _, err := s.slotHost(ctx, o.userID, o.schedule, start, start.Add(o.dur), false, nil)
 	if err != nil {
 		return err
 	}

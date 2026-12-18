@@ -19,8 +19,6 @@ type BookingRepository interface {
 	SetBookingStatus(ctx context.Context, userID, id int64, from string, to string, reason string, now time.Time) error
 	HostBusy(ctx context.Context, userIDs []int64, from, to time.Time) ([]Busy, error)
 	AddBooking(ctx context.Context, b TblBooking, hostID int64, buffer Buffer, guard BookingGuard) (TblBooking, error)
-	AddBookingSeries(ctx context.Context, bs []TblBooking, hostID int64, buffer Buffer, guard SeriesGuard) ([]TblBooking, error)
-	CancelSeries(ctx context.Context, seriesUID, reason string, now time.Time) ([]TblBooking, error)
 	CancelBookingByUID(ctx context.Context, uid, reason string, now time.Time) error
 	SetBookingMeetingURL(ctx context.Context, id int64, url string, now time.Time) error
 }
@@ -28,7 +26,7 @@ type BookingRepository interface {
 var _ BookingRepository = (*Repo)(nil)
 
 const bookingColumns = "b.id, b.uid, b.title, b.event_type_id, b.start_at, b.end_at, b.status," +
-	" b.attendee_name, b.attendee_email, b.attendee_time_zone, b.attendee_phone, b.notes, b.answers, b.guest_emails, b.meeting_url, b.location_option, b.cancel_reason, b.series_uid, b.series_index, b.series_total, b.addons, b.addons_cents, b.created_at, b.updated_at"
+	" b.attendee_name, b.attendee_email, b.attendee_time_zone, b.attendee_phone, b.notes, b.answers, b.guest_emails, b.meeting_url, b.location_option, b.cancel_reason, b.addons, b.addons_cents, b.created_at, b.updated_at"
 
 const activeHostBookings = " FROM bookings b JOIN event_types h ON h.id = b.event_type_id WHERE h.user_id = ANY($1) AND b.status <> 'canceled'"
 
@@ -172,73 +170,17 @@ func (r *Repo) AddBooking(ctx context.Context, b TblBooking, hostID int64, buffe
 func (r *Repo) insertBooking(ctx context.Context, b *TblBooking) error {
 	if err := r.q.QueryRowContext(ctx,
 		"INSERT INTO bookings (uid, title, event_type_id, start_at, end_at, status, attendee_name, attendee_email,"+
-			" attendee_time_zone, notes, created_at, updated_at, location_option, attendee_phone, answers, guest_emails, series_uid, series_index, series_total, addons, addons_cents)"+
-			" VALUES ($1, $2, $11, $3, $4, $5, $6, $7, $8, $9, $10, $10, COALESCE($12::jsonb, '{}'::jsonb), $13, COALESCE($14::jsonb, '[]'::jsonb), COALESCE($15::jsonb, '[]'::jsonb), $16, $17, $18, COALESCE($19::jsonb, '[]'::jsonb), $20) RETURNING id",
+			" attendee_time_zone, notes, created_at, updated_at, location_option, attendee_phone, answers, guest_emails, addons, addons_cents)"+
+			" VALUES ($1, $2, $11, $3, $4, $5, $6, $7, $8, $9, $10, $10, COALESCE($12::jsonb, '{}'::jsonb), $13, COALESCE($14::jsonb, '[]'::jsonb), COALESCE($15::jsonb, '[]'::jsonb), COALESCE($16::jsonb, '[]'::jsonb), $17) RETURNING id",
 		b.UID, b.Title, b.StartAt, b.EndAt, b.Status, b.AttendeeName, b.AttendeeEmail,
 		b.AttendeeTimeZone, b.Notes, b.CreatedAt, b.EventTypeID, b.LocationOption, b.AttendeePhone, b.Answers, b.GuestEmails,
-		b.SeriesUID, b.SeriesIndex, b.SeriesTotal, b.Addons, b.AddonsCents,
+		b.Addons, b.AddonsCents,
 	).Scan(&b.ID); err != nil {
 		return err
 	}
 
 	b.UpdatedAt = b.CreatedAt
 	return nil
-}
-
-func (r *Repo) AddBookingSeries(ctx context.Context, bs []TblBooking, hostID int64, buffer Buffer, guard SeriesGuard) ([]TblBooking, error) {
-	out := make([]TblBooking, len(bs))
-	copy(out, bs)
-
-	err := r.Transaction(ctx, func(tx *Repo) error {
-		if _, err := tx.q.ExecContext(ctx,
-			"SELECT id FROM users WHERE id = $1 FOR UPDATE", hostID,
-		); err != nil {
-			return err
-		}
-
-		if len(out) > 0 {
-			if _, err := tx.sameBooking(ctx, out[0]); err == nil {
-				return ErrSlotTaken
-			} else if !errors.Is(err, ErrNotFound) {
-				return err
-			}
-		}
-
-		for i := range out {
-			busy, err := tx.HostBusy(ctx, []int64{hostID}, out[i].StartAt.Add(-buffer.Before), out[i].EndAt.Add(buffer.After))
-			if err != nil {
-				return err
-			}
-
-			if err := guard(i, busy); err != nil {
-				return err
-			}
-
-			if err := tx.insertBooking(ctx, &out[i]); err != nil {
-				return err
-			}
-		}
-
-		return nil
-	})
-
-	if err != nil {
-		return nil, translate(err)
-	}
-
-	return out, nil
-}
-
-func (r *Repo) CancelSeries(ctx context.Context, seriesUID, reason string, now time.Time) ([]TblBooking, error) {
-	if seriesUID == "" {
-		return nil, nil
-	}
-
-	return queryAll(ctx, r.q, scanBooking,
-		"UPDATE bookings b SET status = $1, cancel_reason = $2, updated_at = $3"+
-			" WHERE b.series_uid = $4 AND b.status <> $1 AND b.end_at > $3 RETURNING "+bookingColumns,
-		BookingCanceled, reason, now, seriesUID,
-	)
 }
 
 func (r *Repo) BookingByUID(ctx context.Context, uid string) (BookingView, error) {
@@ -278,12 +220,12 @@ func scanBookingHost(s scanner, h *BookingHost) error {
 
 func scanBooking(s scanner, b *TblBooking) error {
 	return s.Scan(&b.ID, &b.UID, &b.Title, &b.EventTypeID, &b.StartAt, &b.EndAt, &b.Status,
-		&b.AttendeeName, &b.AttendeeEmail, &b.AttendeeTimeZone, &b.AttendeePhone, &b.Notes, &b.Answers, &b.GuestEmails, &b.MeetingURL, &b.LocationOption, &b.CancelReason, &b.SeriesUID, &b.SeriesIndex, &b.SeriesTotal, &b.Addons, &b.AddonsCents, &b.CreatedAt, &b.UpdatedAt)
+		&b.AttendeeName, &b.AttendeeEmail, &b.AttendeeTimeZone, &b.AttendeePhone, &b.Notes, &b.Answers, &b.GuestEmails, &b.MeetingURL, &b.LocationOption, &b.CancelReason, &b.Addons, &b.AddonsCents, &b.CreatedAt, &b.UpdatedAt)
 }
 
 func scanBookingView(s scanner, v *BookingView) error {
 	b := &v.Booking
 	return s.Scan(&b.ID, &b.UID, &b.Title, &b.EventTypeID, &b.StartAt, &b.EndAt, &b.Status,
-		&b.AttendeeName, &b.AttendeeEmail, &b.AttendeeTimeZone, &b.AttendeePhone, &b.Notes, &b.Answers, &b.GuestEmails, &b.MeetingURL, &b.LocationOption, &b.CancelReason, &b.SeriesUID, &b.SeriesIndex, &b.SeriesTotal, &b.Addons, &b.AddonsCents, &b.CreatedAt, &b.UpdatedAt,
+		&b.AttendeeName, &b.AttendeeEmail, &b.AttendeeTimeZone, &b.AttendeePhone, &b.Notes, &b.Answers, &b.GuestEmails, &b.MeetingURL, &b.LocationOption, &b.CancelReason, &b.Addons, &b.AddonsCents, &b.CreatedAt, &b.UpdatedAt,
 		&v.LinkSlug, &v.Location, &v.LocationAddress, &v.LocationURL, &v.HostHandle, &v.ConfirmationTitle, &v.ConfirmationMessage)
 }

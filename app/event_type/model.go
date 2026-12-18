@@ -22,11 +22,11 @@ type EventType struct {
 	MinNoticeMinutes    int                    `json:"minNoticeMinutes"`
 	BufferBeforeMinutes int                    `json:"bufferBeforeMinutes"`
 	BufferAfterMinutes  int                    `json:"bufferAfterMinutes"`
-	Recurring           *Recurring             `json:"recurring"`
 	Addons              []repo.Addon           `json:"addons"`
 	Dates               repo.DateRules         `json:"dates"`
 	ConfirmationMessage string                 `json:"confirmationMessage"`
 	ConfirmationTitle   string                 `json:"confirmationTitle"`
+	ScheduleID          string                 `json:"scheduleId"`
 }
 
 type Payment struct {
@@ -41,11 +41,6 @@ type Checkout struct {
 	Title    string   `json:"title"`
 	Message  string   `json:"message"`
 	ImageURL string   `json:"imageUrl"`
-}
-
-type Recurring struct {
-	IntervalWeeks  int `json:"intervalWeeks"`
-	MaxOccurrences int `json:"maxOccurrences"`
 }
 
 type Seats struct {
@@ -76,11 +71,11 @@ type CreateRequest struct {
 	MinNoticeMinutes    *int                   `json:"minNoticeMinutes"`
 	BufferBeforeMinutes *int                   `json:"bufferBeforeMinutes"`
 	BufferAfterMinutes  *int                   `json:"bufferAfterMinutes"`
-	Recurring           *Recurring             `json:"recurring"`
 	Addons              []repo.Addon           `json:"addons"`
 	Dates               *repo.DateRules        `json:"dates"`
 	ConfirmationMessage string                 `json:"confirmationMessage"`
 	ConfirmationTitle   string                 `json:"confirmationTitle"`
+	ScheduleID          string                 `json:"scheduleId"`
 }
 
 type UpdateRequest CreateRequest

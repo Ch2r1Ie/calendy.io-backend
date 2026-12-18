@@ -19,13 +19,9 @@ CREATE TABLE bookings (
     -- Add-ons the guest chose, as [{id, name, priceCents}] frozen at booking time, and their sum.
     addons             jsonb       NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(addons) = 'array'),
     addons_cents       integer     NOT NULL DEFAULT 0 CHECK (addons_cents >= 0),
-    -- Sessions booked together share series_uid; series_index is 1-based, series_total the count booked. '' / 0 = single booking.
     -- Set once the 24 hour / 1 hour reminder email has been claimed for sending (at most once each).
     reminder_24h_sent_at timestamptz,
     reminder_1h_sent_at  timestamptz,
-    series_uid         text        NOT NULL DEFAULT '' CHECK (char_length(series_uid) <= 64),
-    series_index       integer     NOT NULL DEFAULT 0 CHECK (series_index >= 0),
-    series_total       integer     NOT NULL DEFAULT 0 CHECK (series_total >= 0),
     created_at         timestamptz NOT NULL,
     updated_at         timestamptz NOT NULL,
     CHECK (end_at > start_at)
@@ -33,7 +29,6 @@ CREATE TABLE bookings (
 
 CREATE UNIQUE INDEX bookings_uid_key ON bookings (uid);
 CREATE INDEX bookings_event_type_id_idx ON bookings (event_type_id);
-CREATE INDEX bookings_series_uid_idx ON bookings (series_uid) WHERE series_uid <> '';
 CREATE INDEX bookings_reminder_idx ON bookings (start_at) WHERE status = 'accepted' AND (reminder_24h_sent_at IS NULL OR reminder_1h_sent_at IS NULL);
 CREATE INDEX bookings_start_at_idx ON bookings (start_at);
 CREATE INDEX bookings_unpaid_idx ON bookings (created_at) WHERE status = 'awaiting-payment';

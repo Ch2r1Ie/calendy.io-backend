@@ -31,42 +31,41 @@ type TblUserIdentity struct {
 }
 
 type TblEventType struct {
-	ID                     int64
-	UserID                 int64
-	Title                  string
-	Slug                   string
-	Description            string
-	DurationMinutes        int
-	Hidden                 bool
-	Kind                   string
-	TimeZone               string
-	Location               string
-	LocationURL            string
-	LocationAddress        string
-	LocationOptions        []byte
-	PriceCents             int
-	Currency               string
-	SeatsPerSlot           int
-	SeatsShowAttendees     bool
-	SeatsShowAvailability  bool
-	Questions              []byte
-	DurationOptions        []byte
-	MinNoticeMinutes       int
-	BufferBeforeMinutes    int
-	BufferAfterMinutes     int
-	RecurringIntervalWeeks int
-	RecurringMax           int
-	Addons                 []byte
-	DurationPrices         []byte
-	CheckoutMethods        []byte
-	CheckoutTitle          string
-	CheckoutMessage        string
-	CheckoutImageURL       string
-	DateRules              []byte
-	ConfirmationMessage    string
-	ConfirmationTitle      string
-	CreatedAt              time.Time
-	UpdatedAt              time.Time
+	ID                    int64
+	UserID                int64
+	Title                 string
+	Slug                  string
+	Description           string
+	DurationMinutes       int
+	Hidden                bool
+	Kind                  string
+	TimeZone              string
+	Location              string
+	LocationURL           string
+	LocationAddress       string
+	LocationOptions       []byte
+	PriceCents            int
+	Currency              string
+	SeatsPerSlot          int
+	SeatsShowAttendees    bool
+	SeatsShowAvailability bool
+	Questions             []byte
+	DurationOptions       []byte
+	MinNoticeMinutes      int
+	BufferBeforeMinutes   int
+	BufferAfterMinutes    int
+	Addons                []byte
+	DurationPrices        []byte
+	CheckoutMethods       []byte
+	CheckoutTitle         string
+	CheckoutMessage       string
+	CheckoutImageURL      string
+	DateRules             []byte
+	ConfirmationMessage   string
+	ConfirmationTitle     string
+	ScheduleID            *int64
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
 }
 
 type TblSchedule struct {
@@ -99,9 +98,6 @@ type TblBooking struct {
 	MeetingURL       string
 	LocationOption   []byte
 	CancelReason     string
-	SeriesUID        string
-	SeriesIndex      int
-	SeriesTotal      int
 	Addons           []byte
 	AddonsCents      int
 	CreatedAt        time.Time

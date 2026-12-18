@@ -180,23 +180,6 @@ func (h *Handler) UserSlots(c echo.Context) error {
 	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(resp))
 }
 
-func (h *Handler) Occurrences(c echo.Context) error {
-	ctx := c.Request().Context()
-
-	var req OccurrencesRequest
-
-	if err := (&echo.DefaultBinder{}).BindQueryParams(c, &req); err != nil {
-		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
-	}
-
-	resp, err := h.svc.Occurrences(ctx, c.Param("handle"), c.Param("link"), req)
-	if err != nil {
-		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
-	}
-
-	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(resp))
-}
-
 func (h *Handler) BookUser(c echo.Context) error {
 	ctx := c.Request().Context()
 

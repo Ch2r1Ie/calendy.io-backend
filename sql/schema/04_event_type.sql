@@ -21,9 +21,6 @@ CREATE TABLE event_types (
     -- Free time kept clear before and after each booking of this link (minutes).
     buffer_before_minutes integer NOT NULL DEFAULT 0 CHECK (buffer_before_minutes BETWEEN 0 AND 120),
     buffer_after_minutes integer NOT NULL DEFAULT 0 CHECK (buffer_after_minutes BETWEEN 0 AND 120),
-    -- Recurring link: a guest may book up to recurring_max weekly sessions, recurring_interval_weeks apart. 0 = off.
-    recurring_interval_weeks integer NOT NULL DEFAULT 0 CHECK (recurring_interval_weeks BETWEEN 0 AND 4),
-    recurring_max    integer     NOT NULL DEFAULT 0 CHECK (recurring_max = 0 OR recurring_max BETWEEN 2 AND 26),
     -- Optional extras a guest can add while booking: [{id, name, priceCents}], priced in this link's currency.
     addons           jsonb       NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(addons) = 'array'),
     duration_prices  jsonb       NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(duration_prices) = 'object'),
@@ -41,7 +38,5 @@ CREATE TABLE event_types (
     updated_at       timestamptz NOT NULL,
     UNIQUE (user_id, slug),
     CHECK ((price_cents = 0) = (currency = '')),
-    CHECK ((recurring_interval_weeks = 0) = (recurring_max = 0)),
-    CHECK (recurring_max = 0 OR (price_cents = 0 AND seats_per_slot = 0)),
     CHECK (addons = '[]'::jsonb OR price_cents > 0)
 );

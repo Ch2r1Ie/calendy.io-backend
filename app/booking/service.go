@@ -128,46 +128,7 @@ func (s *Service) Range(ctx context.Context, userID int64, req RangeRequest) (Li
 }
 
 func (s *Service) Cancel(ctx context.Context, userID, id int64, req ReasonRequest) (Booking, error) {
-	if req.All {
-		return s.cancelHostSeries(ctx, userID, id, req.Reason)
-	}
-
 	return s.changeStatus(ctx, userID, id, req.Reason, "", repo.BookingCanceled)
-}
-
-func (s *Service) cancelHostSeries(ctx context.Context, userID, id int64, reason string) (Booking, error) {
-	reason = strings.TrimSpace(reason)
-	if utf8.RuneCountInString(reason) > maxReasonRunes {
-		return Booking{}, &app.Err_InvalidRequest
-	}
-
-	current, err := s.bookings.HostBooking(ctx, userID, id)
-	if errors.Is(err, repo.ErrNotFound) {
-		return Booking{}, &app.Err_NotFound
-	}
-
-	if err != nil {
-		slog.ErrorContext(ctx, "failed to load the booking to cancel its series", app.ErrAttr(err), slog.Int64("user_id", userID), slog.Int64("id", id))
-
-		return Booking{}, err
-	}
-
-	if current.Booking.SeriesUID == "" {
-		return s.changeStatus(ctx, userID, id, reason, "", repo.BookingCanceled)
-	}
-
-	if err := s.cancelSeries(ctx, current.Booking, reason, true); err != nil {
-		return Booking{}, err
-	}
-
-	updated, err := s.bookings.HostBooking(ctx, userID, id)
-	if err != nil {
-		slog.ErrorContext(ctx, "failed to reload the booking after canceling its series", app.ErrAttr(err), slog.Int64("user_id", userID), slog.Int64("id", id))
-
-		return Booking{}, err
-	}
-
-	return s.one(ctx, userID, updated)
 }
 
 func (s *Service) Confirm(ctx context.Context, userID, id int64) (Booking, error) {
@@ -319,18 +280,9 @@ func toBooking(v repo.BookingView, hosts []BookingHost) Booking {
 		out.Location = &GuestLocation{Kind: v.Location, Address: v.LocationAddress, URL: v.JoinURL()}
 	}
 
-	out.Series = seriesInfo(b)
 	out.Addons = repo.ParseAddons(b.Addons)
 
 	return out
-}
-
-func seriesInfo(b repo.TblBooking) *SeriesInfo {
-	if b.SeriesUID == "" {
-		return nil
-	}
-
-	return &SeriesInfo{Index: b.SeriesIndex, Total: b.SeriesTotal}
 }
 
 func parseCursor(c string) (time.Time, int64, bool) {

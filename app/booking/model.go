@@ -38,13 +38,7 @@ type Booking struct {
 	Location     *GuestLocation `json:"location"`
 	Hosts        []BookingHost  `json:"hosts"`
 	Payment      *PaymentInfo   `json:"payment"`
-	Series       *SeriesInfo    `json:"series"`
 	Addons       []repo.Addon   `json:"addons"`
-}
-
-type SeriesInfo struct {
-	Index int `json:"index"`
-	Total int `json:"total"`
 }
 
 type PaymentInfo struct {
@@ -58,11 +52,6 @@ type PublicPrice struct {
 	AmountCents    int         `json:"amountCents"`
 	Currency       string      `json:"currency"`
 	DurationPrices map[int]int `json:"durationPrices,omitempty"`
-}
-
-type PublicRecurring struct {
-	IntervalWeeks  int `json:"intervalWeeks"`
-	MaxOccurrences int `json:"maxOccurrences"`
 }
 
 type PublicSeats struct {
@@ -87,7 +76,6 @@ type ListResponse struct {
 
 type ReasonRequest struct {
 	Reason string `json:"reason"`
-	All    bool   `json:"all"`
 }
 
 type SlotsRequest struct {
@@ -102,18 +90,17 @@ type SlotsResponse struct {
 }
 
 type BookRequest struct {
-	Start       string            `json:"start"`
-	Name        string            `json:"name"`
-	Email       string            `json:"email"`
-	Phone       string            `json:"phone"`
-	Notes       string            `json:"notes"`
-	Answers     map[string]string `json:"answers"`
-	Guests      []string          `json:"guests"`
-	TimeZone    string            `json:"timeZone"`
-	Location    string            `json:"location"`
-	Duration    int               `json:"duration"`
-	Occurrences int               `json:"occurrences"`
-	Addons      []string          `json:"addons"`
+	Start    string            `json:"start"`
+	Name     string            `json:"name"`
+	Email    string            `json:"email"`
+	Phone    string            `json:"phone"`
+	Notes    string            `json:"notes"`
+	Answers  map[string]string `json:"answers"`
+	Guests   []string          `json:"guests"`
+	TimeZone string            `json:"timeZone"`
+	Location string            `json:"location"`
+	Duration int               `json:"duration"`
+	Addons   []string          `json:"addons"`
 }
 
 type BookResponse struct {
@@ -124,29 +111,6 @@ type BookResponse struct {
 	LocationURL string    `json:"locationUrl"`
 	Status      string    `json:"status"`
 	CheckoutURL string    `json:"checkoutUrl,omitempty"`
-	Sessions    []Session `json:"sessions,omitempty"`
-}
-
-type Session struct {
-	UID   string    `json:"uid"`
-	Start time.Time `json:"start"`
-	End   time.Time `json:"end"`
-}
-
-type OccurrencesRequest struct {
-	Start    string `query:"start"`
-	Count    int    `query:"count"`
-	Duration int    `query:"duration"`
-}
-
-type Occurrence struct {
-	Start     time.Time `json:"start"`
-	End       time.Time `json:"end"`
-	Available bool      `json:"available"`
-}
-
-type OccurrencesResponse struct {
-	Occurrences []Occurrence `json:"occurrences"`
 }
 
 type GuestAttendee struct {
@@ -178,7 +142,6 @@ type GuestBooking struct {
 	Location            *GuestLocation `json:"location"`
 	CancelReason        string         `json:"cancelReason"`
 	CanCancel           bool           `json:"canCancel"`
-	Series              *SeriesInfo    `json:"series"`
 	Addons              []repo.Addon   `json:"addons"`
 	Payment             *PaymentInfo   `json:"payment"`
 	OtherGuests         []string       `json:"otherGuests"`
@@ -204,22 +167,21 @@ type PublicHost struct {
 }
 
 type PublicEventType struct {
-	ID                string           `json:"id"`
-	Title             string           `json:"title"`
-	Slug              string           `json:"slug"`
-	Description       string           `json:"description"`
-	DurationMinutes   int              `json:"durationMinutes"`
-	DurationOptions   []int            `json:"durationOptions"`
-	Location          string           `json:"location"`
-	LocationAddress   string           `json:"locationAddress"`
-	LocationOptions   []string         `json:"locationOptions"`
-	Price             *PublicPrice     `json:"price"`
-	Seats             *PublicSeats     `json:"seats"`
-	Recurring         *PublicRecurring `json:"recurring"`
-	Addons            []repo.Addon     `json:"addons"`
-	Questions         []repo.Question  `json:"questions"`
-	Confirmation      string           `json:"confirmationMessage"`
-	ConfirmationTitle string           `json:"confirmationTitle"`
+	ID                string          `json:"id"`
+	Title             string          `json:"title"`
+	Slug              string          `json:"slug"`
+	Description       string          `json:"description"`
+	DurationMinutes   int             `json:"durationMinutes"`
+	DurationOptions   []int           `json:"durationOptions"`
+	Location          string          `json:"location"`
+	LocationAddress   string          `json:"locationAddress"`
+	LocationOptions   []string        `json:"locationOptions"`
+	Price             *PublicPrice    `json:"price"`
+	Seats             *PublicSeats    `json:"seats"`
+	Addons            []repo.Addon    `json:"addons"`
+	Questions         []repo.Question `json:"questions"`
+	Confirmation      string          `json:"confirmationMessage"`
+	ConfirmationTitle string          `json:"confirmationTitle"`
 }
 
 type PublicProfile struct {

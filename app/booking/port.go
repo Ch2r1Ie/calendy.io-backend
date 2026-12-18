@@ -32,6 +32,4 @@ type notifier interface {
 	BookingConfirmed(ctx context.Context, uid, meetingURL string)
 	BookingCanceledByHost(ctx context.Context, uid string)
 	BookingCanceledByGuest(ctx context.Context, uid string)
-	SeriesConfirmed(ctx context.Context, uids []string)
-	SeriesCanceled(ctx context.Context, uids []string, byHost bool)
 }

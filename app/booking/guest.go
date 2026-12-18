@@ -55,14 +55,6 @@ func (s *Service) GuestCancel(ctx context.Context, uid string, req ReasonRequest
 		return GuestBooking{}, err
 	}
 
-	if req.All && v.Booking.SeriesUID != "" {
-		if err := s.cancelSeries(ctx, v.Booking, reason, false); err != nil {
-			return GuestBooking{}, err
-		}
-
-		return s.refreshedGuestBooking(ctx, v.Booking.UID)
-	}
-
 	now := s.now().UTC()
 	if !guestCanCancel(v.Booking, now) {
 		return GuestBooking{}, &app.Err_Conflict
@@ -171,7 +163,6 @@ func (s *Service) toGuestBooking(ctx context.Context, v repo.BookingView) (Guest
 		Hosts:               hosts,
 		CancelReason:        b.CancelReason,
 		CanCancel:           guestCanCancel(b, s.now().UTC()),
-		Series:              seriesInfo(b),
 		Addons:              repo.ParseAddons(b.Addons),
 		ConfirmationTitle:   v.ConfirmationTitle,
 		ConfirmationMessage: v.ConfirmationMessage,

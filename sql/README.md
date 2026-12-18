@@ -7,7 +7,7 @@ The schema is split by domain into `sql/schema/`, one file per domain. Apply the
 | `01_user.sql` | Users, shared by every domain | `users` | `db/repo/user.go` |
 | `02_auth.sql` | Supabase identity mapping | `user_identities` | `app/auth`, `db/repo/user.go` |
 | `04_event_type.sql` | Links (event types) | `event_types` | `app/event_type`, `db/repo/event_type.go` |
-| `05_availability.sql` | Availability schedules | `schedules` | `app/availability`, `db/repo/schedule.go` |
+| `05_availability.sql` | Availability schedules, and which schedule a link uses | `schedules`, `event_types.schedule_id` | `app/availability`, `db/repo/schedule.go` |
 | `07_booking.sql` | Bookings (the host is the link's owner) | `bookings` | `app/booking`, `app/insights`, `db/repo/booking.go`, `db/repo/insights.go` |
 | `08_time_off.sql` | Out of office: time off and blocked holidays | `time_off`, `time_off_holidays`, `time_off_settings` | `app/timeoff`, `db/repo/time_off.go` |
 | `09_calendar.sql` | Calendar connections and booking events | `calendar_connections`, `connected_calendars`, `booking_calendar_events` | `app/calendar`, `db/repo/calendar.go` |

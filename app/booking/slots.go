@@ -3,6 +3,7 @@ package booking
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -145,7 +146,7 @@ func (s *Service) slots(ctx context.Context, from, to time.Time, o offer) (Slots
 		return out, nil
 	}
 
-	host, found, taken, err := s.slotHost(ctx, o.userID, lo, hi, true, o.rule)
+	host, found, taken, err := s.slotHost(ctx, o.userID, o.schedule, lo, hi, true, o.rule)
 	if err != nil {
 		return SlotsResponse{}, err
 	}
@@ -172,16 +173,45 @@ func (s *Service) slots(ctx context.Context, from, to time.Time, o offer) (Slots
 	return out, nil
 }
 
-func (s *Service) slotHost(ctx context.Context, userID int64, from, to time.Time, withBusy bool, rule *seatRule) (slotHost, bool, map[int64]int, error) {
-	ids := []int64{userID}
-	schedules, err := s.schedules.DefaultSchedules(ctx, ids)
+// linkSchedule returns the schedule a link uses: the one the owner picked for it, or their
+// default when none was picked or the picked one no longer exists.
+func (s *Service) linkSchedule(ctx context.Context, userID int64, scheduleID *int64) (repo.TblSchedule, bool, error) {
+	if scheduleID != nil {
+		picked, err := s.schedules.Schedule(ctx, userID, *scheduleID)
+		if err == nil {
+			return picked, true, nil
+		}
+
+		if !errors.Is(err, repo.ErrNotFound) {
+			slog.ErrorContext(ctx, "failed to load the link's schedule for slots", app.ErrAttr(err), slog.Int64("user_id", userID))
+
+			return repo.TblSchedule{}, false, err
+		}
+	}
+
+	defaults, err := s.schedules.DefaultSchedules(ctx, []int64{userID})
 	if err != nil {
 		slog.ErrorContext(ctx, "failed to load the host's default schedule for slots", app.ErrAttr(err), slog.Int64("user_id", userID))
 
+		return repo.TblSchedule{}, false, err
+	}
+
+	if len(defaults) == 0 {
+		return repo.TblSchedule{}, false, nil
+	}
+
+	return defaults[0], true, nil
+}
+
+func (s *Service) slotHost(ctx context.Context, userID int64, scheduleID *int64, from, to time.Time, withBusy bool, rule *seatRule) (slotHost, bool, map[int64]int, error) {
+	ids := []int64{userID}
+
+	schedule, ok, err := s.linkSchedule(ctx, userID, scheduleID)
+	if err != nil {
 		return slotHost{}, false, nil, err
 	}
 
-	if len(schedules) == 0 {
+	if !ok {
 		return slotHost{}, false, nil, nil
 	}
 
@@ -206,7 +236,7 @@ func (s *Service) slotHost(ctx context.Context, userID int64, from, to time.Time
 		busy = busyByHost(append(held, extra...))[userID]
 	}
 
-	open, err := openSpans(schedules[0], from, to)
+	open, err := openSpans(schedule, from, to)
 	if err != nil {
 		return slotHost{}, false, nil, err
 	}

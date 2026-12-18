@@ -56,8 +56,6 @@ type BookingQuery struct {
 
 type BookingGuard func(busy []Busy) error
 
-type SeriesGuard func(i int, busy []Busy) error
-
 type Buffer struct {
 	Before, After time.Duration
 }
