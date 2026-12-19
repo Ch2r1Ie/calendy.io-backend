@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"backend/db/repo"
 	"backend/http/awsses"
 )
 
@@ -66,5 +67,21 @@ func TestCancellationNotifiesAdditionalGuests(t *testing.T) {
 				t.Errorf("got %d messages, want 3", len(messages))
 			}
 		})
+	}
+}
+
+func TestCalendyMeetLinkIsInTheEmail(t *testing.T) {
+	url := "https://calendy.io/meet?room=abc"
+	v := repo.BookingView{Location: "livekit", Booking: repo.TblBooking{MeetingURL: url}}
+
+	n := notice{title: "Consultation", where: where(v), guest: person{name: "Guest", email: "guest@example.test"}}
+	guest := guestConfirmed(n, awsses.Attachment{})
+
+	if !strings.Contains(guest.Text, "Calendy Meet: "+url) {
+		t.Errorf("text email is missing the Calendy Meet link: %q", guest.Text)
+	}
+
+	if !strings.Contains(guest.HTML, `<a href="`+url+`">`) {
+		t.Errorf("html email does not link the Calendy Meet room: %q", guest.HTML)
 	}
 }

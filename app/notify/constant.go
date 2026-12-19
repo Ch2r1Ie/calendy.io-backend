@@ -28,7 +28,8 @@ var locationLabels = map[string]string{
 	"google-meet":     "Google Meet",
 	"zoom":            "Zoom",
 	"microsoft-teams": "Microsoft Teams",
+	"livekit":         "Calendy Meet",
 	"phone":           "Phone call",
 }
 
-var linkedLabels = []string{"Google Meet", "Zoom", "Microsoft Teams"}
+var linkedLabels = []string{"Google Meet", "Zoom", "Microsoft Teams", "Calendy Meet"}
