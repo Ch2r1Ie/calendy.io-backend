@@ -8,7 +8,7 @@ CREATE TABLE event_types (
     hidden           boolean     NOT NULL DEFAULT false,
     kind             text        NOT NULL CHECK (kind IN ('personal', 'template')),
     time_zone        text        NOT NULL CHECK (char_length(time_zone) BETWEEN 1 AND 64),
-    location         text        NOT NULL CHECK (location IN ('google-meet', 'zoom', 'microsoft-teams', 'phone', 'in-person', 'custom')),
+    location         text        NOT NULL CHECK (location IN ('google-meet', 'zoom', 'microsoft-teams', 'livekit', 'phone', 'in-person', 'custom')),
     location_url     text        NOT NULL DEFAULT '' CHECK (char_length(location_url) <= 2048),
     location_address text        NOT NULL DEFAULT '' CHECK (char_length(location_address) <= 200),
     location_options jsonb       NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(location_options) = 'array'),
