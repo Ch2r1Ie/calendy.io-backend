@@ -41,15 +41,7 @@ func (s *Service) addEvent(ctx context.Context, p provider, userID int64, ev app
 		return EventRef{}, err
 	}
 
-	calendarID := ""
-
-	for _, cal := range cals {
-		if cal.IsDestination {
-			calendarID = cal.CalendarID
-			break
-		}
-	}
-
+	calendarID := eventCalendar(cals, ev.Meet && p.id == Google)
 	if calendarID == "" {
 		return EventRef{}, &app.Err_NotFound
 	}
@@ -251,4 +243,69 @@ func toAPIEvent(ev app.CalendarEvent) calendar_api.Event {
 		AttendeeName:  strings.TrimSpace(app.LimitRunes(ev.AttendeeName, maxEventNameRunes)),
 		AttendeeEmail: strings.TrimSpace(ev.AttendeeEmail),
 	}
+}
+
+// eventCalendar picks the calendar a booking event goes on: the chosen destination. For a Google Meet
+// link (needsLink) a Google calendar is always found, because the link only exists as part of an event,
+// so without a destination the primary writable calendar (or the first writable one) is used.
+func eventCalendar(cals []repo.TblConnectedCalendar, needsLink bool) string {
+	for _, cal := range cals {
+		if cal.IsDestination {
+			return cal.CalendarID
+		}
+	}
+
+	if !needsLink {
+		return ""
+	}
+
+	first := ""
+
+	for _, cal := range cals {
+		if !cal.Writable {
+			continue
+		}
+
+		if cal.Primary {
+			return cal.CalendarID
+		}
+
+		if first == "" {
+			first = cal.CalendarID
+		}
+	}
+
+	return first
+}
+
+// MeetReady reports whether the user can have Google Meet links made: a working Google connection
+// with at least one calendar a booking event can be written to.
+func (s *Service) MeetReady(ctx context.Context, userID int64) (bool, error) {
+	if _, ok := s.provider(Google); !ok {
+		return false, nil
+	}
+
+	conn, err := s.repo.CalendarConnection(ctx, userID, Google)
+	if errors.Is(err, repo.ErrNotFound) {
+		return false, nil
+	}
+
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to check the Google connection for Meet links", app.ErrAttr(err), slog.Int64("user_id", userID))
+
+		return false, err
+	}
+
+	if conn.Status != repo.CalendarStatusOK {
+		return false, nil
+	}
+
+	cals, err := s.repo.ConnectedCalendars(ctx, userID, conn.ID)
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to load the Google calendars for Meet links", app.ErrAttr(err), slog.Int64("user_id", userID))
+
+		return false, err
+	}
+
+	return eventCalendar(cals, true) != "", nil
 }

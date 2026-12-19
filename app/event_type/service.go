@@ -723,7 +723,7 @@ func (s *Service) validateVideo(ctx context.Context, userID int64, options []rep
 	}
 
 	for _, option := range options {
-		if (option.Type != locationZoom && option.Type != locationTeams) || strings.TrimSpace(option.URL) != "" {
+		if (option.Type != locationZoom && option.Type != locationTeams && option.Type != locationLiveKit) || strings.TrimSpace(option.URL) != "" {
 			continue
 		}
 

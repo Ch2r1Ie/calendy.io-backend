@@ -29,6 +29,7 @@ type Service struct {
 	calendar  calendarSync
 	video     meetings
 	pay       Payments
+	live      LiveKit
 	blockers  []BusyFunc
 	now       func() time.Time
 }
@@ -48,6 +49,7 @@ func NewService(
 	calender calendarSync,
 	video meetings,
 	pay Payments,
+	live LiveKit,
 	blockers []BusyFunc,
 	now func() time.Time,
 ) *Service {
@@ -59,6 +61,7 @@ func NewService(
 		calendar:  calender,
 		video:     video,
 		pay:       pay,
+		live:      live,
 		blockers:  blockers,
 		now:       now,
 	}

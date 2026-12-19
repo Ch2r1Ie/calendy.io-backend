@@ -61,7 +61,7 @@ func (s *Service) syncMeeting(ctx context.Context, b repo.TblBooking, hosts []in
 		slog.ErrorContext(ctx, "failed to add the booking to the hosts' calendars", app.ErrAttr(err), slog.Int64("booking_id", b.ID), slog.Int("hosts", len(hosts)))
 	}
 
-	if meetURL == "" && isVideo(place.location) {
+	if meetURL == "" && (isVideo(place.location) || place.location == locationLiveKit) {
 		return where
 	}
 
@@ -72,6 +72,8 @@ func (s *Service) meetingPlace(ctx context.Context, b repo.TblBooking, hosts []i
 	switch {
 	case place.location == locationInPerson:
 		return place.address
+	case place.location == locationLiveKit:
+		return meetingLink(s.pay.FrontendURL, b.UID)
 	case place.url != "" || !isVideo(place.location) || s.video == nil || len(hosts) == 0:
 		return place.url
 	}

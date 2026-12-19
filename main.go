@@ -143,6 +143,8 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 	stripeCredentials := integrations.Credentials{ClientID: cfg.Integrations.StripeClientID, ClientSecret: cfg.Integrations.StripeSecretKey, RedirectURL: cfg.Integrations.StripeRedirectURL}
 	integrationProviders := integrations.Providers(zoomCredentials, teamsCredentials, stripeCredentials)
 
+	liveKit := booking.LiveKit{URL: cfg.LiveKit.URL, APIKey: cfg.LiveKit.APIKey, APISecret: cfg.LiveKit.APISecret}
+
 	integrationService := integration.NewService(repo, integrationProviders, cfg.Auth.StateKey, cfg.Calendar.TokenKey, cfg.Auth.FrontendURL, timer)
 
 	authMiddleware := appMiddleware.New(supabase, repo, timer)
@@ -229,7 +231,8 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 
 		payments := booking.Payments{Accounts: integrationService, Gateway: stripeClient, FrontendURL: cfg.Auth.FrontendURL}
 		busy := []booking.BusyFunc{repo.TimeOffSpans, calendarService.Busy}
-		bookingService := booking.NewService(repo, repo, repo, bookingNotifier, calendarService, integrationService, payments, busy, timer)
+
+		bookingService := booking.NewService(repo, repo, repo, bookingNotifier, calendarService, integrationService, payments, liveKit, busy, timer)
 		bookingHandler := booking.NewHandler(bookingService)
 
 		e.GET("/api/booking", bookingHandler.List, requireAuth)
@@ -239,6 +242,7 @@ func router(cfg config.Config) (*echo.Echo, func()) {
 		e.POST("/api/booking/:id/decline", bookingHandler.Decline, middleware.BodyLimit("4K"), requireAuth)
 
 		e.GET("/api/public/booking/:uid", bookingHandler.GuestBooking)
+		e.POST("/api/public/meet/:uid/token", bookingHandler.JoinMeeting, middleware.BodyLimit("1K"))
 		e.POST("/api/public/booking/:uid/cancel", bookingHandler.GuestCancel, middleware.BodyLimit("4K"))
 		e.GET("/api/public/user/:handle", bookingHandler.PublicUser)
 		e.GET("/api/public/user/:handle/link/:link", bookingHandler.PublicUserLink)

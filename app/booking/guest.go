@@ -2,6 +2,7 @@ package booking
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -157,6 +158,8 @@ func (s *Service) toGuestBooking(ctx context.Context, v repo.BookingView) (Guest
 		Title:               b.Title,
 		Start:               b.StartAt.UTC(),
 		End:                 b.EndAt.UTC(),
+		JoinFrom:            joinFrom(b),
+		JoinUntil:           joinUntil(b),
 		Status:              b.Status,
 		Attendee:            GuestAttendee{Name: b.AttendeeName, TimeZone: b.AttendeeTimeZone},
 		Notes:               b.Notes,
@@ -198,6 +201,64 @@ func (s *Service) toGuestBooking(ctx context.Context, v repo.BookingView) (Guest
 	return out, nil
 }
 
+func bookingPlace(b repo.TblBooking) repo.MeetingLocation {
+	var place repo.MeetingLocation
+
+	_ = json.Unmarshal(b.LocationOption, &place)
+
+	return place
+}
+
+func joinFrom(b repo.TblBooking) time.Time {
+	return b.StartAt.Add(-joinEarly).UTC()
+}
+
+func joinUntil(b repo.TblBooking) time.Time {
+	return b.EndAt.Add(joinLate).UTC()
+}
+
 func guestCanCancel(b repo.TblBooking, now time.Time) bool {
 	return b.Status != repo.BookingCanceled && b.EndAt.After(now)
+}
+
+// JoinMeeting hands out an access token for the LiveKit room of a booking. The room name is the
+// booking's unguessable uid, and the token only works while the meeting is about to start or
+// running, so a leaked link is useless before and after it.
+func (s *Service) JoinMeeting(ctx context.Context, uid string, req JoinRequest) (JoinResponse, error) {
+	name := joinName(req.Name)
+	if utf8.RuneCountInString(name) > maxNameRunes {
+		return JoinResponse{}, &app.Err_InvalidRequest
+	}
+
+	v, err := s.bookingByUID(ctx, uid)
+	if err != nil {
+		return JoinResponse{}, err
+	}
+
+	b := v.Booking
+
+	if bookingPlace(b).Type != locationLiveKit || b.Status != repo.BookingAccepted {
+		return JoinResponse{}, &app.Err_NotFound
+	}
+
+	now := s.now().UTC()
+	if now.Before(joinFrom(b)) || now.After(joinUntil(b)) {
+		return JoinResponse{}, &app.Err_Conflict
+	}
+
+	identity, err := newIdentity()
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to create the identity for the meeting guest", app.ErrAttr(err), slog.Int64("booking_id", b.ID))
+
+		return JoinResponse{}, err
+	}
+
+	token, err := s.live.joinToken(b.UID, identity, name, now, now.Add(joinTokenTTL))
+	if err != nil {
+		slog.ErrorContext(ctx, "failed to sign the meeting access token", app.ErrAttr(err), slog.Int64("booking_id", b.ID))
+
+		return JoinResponse{}, err
+	}
+
+	return JoinResponse{URL: s.live.URL, Token: token}, nil
 }

@@ -58,6 +58,8 @@ func (s *Service) List(ctx context.Context, userID int64) (ConnectionsResponse, 
 		}
 	}
 
+	out.Available = append(out.Available, providerLiveKit)
+
 	for _, row := range rows {
 		account := row.AccountName
 		if row.Provider == "stripe" {

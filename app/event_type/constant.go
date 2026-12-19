@@ -17,6 +17,7 @@ const (
 	locationZoom     = "zoom"
 	locationTeams    = "microsoft-teams"
 	locationCustom   = "custom"
+	locationLiveKit  = "livekit"
 	locationInPerson = "in-person"
 
 	maxPriceCents = 99999999
@@ -58,4 +59,5 @@ var locations = map[string]bool{
 	"phone":          true,
 	locationInPerson: true,
 	locationCustom:   true,
+	locationLiveKit:  true,
 }

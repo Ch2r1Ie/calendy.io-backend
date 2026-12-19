@@ -8,9 +8,10 @@ const (
 	cookieName     = "calendy_integration_oauth"
 	cookiePath     = "/api/integration"
 
-	providerZoom   = "zoom"
-	providerTeams  = "microsoft-teams"
-	providerStripe = "stripe"
+	providerZoom    = "zoom"
+	providerTeams   = "microsoft-teams"
+	providerStripe  = "stripe"
+	providerLiveKit = "livekit"
 
 	statusConnected = "connected"
 	statusReconnect = "reconnect"

@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log"
+	"net/url"
 	"sync"
 	"time"
 
@@ -22,6 +23,7 @@ type Config struct {
 	Auth          Auth
 	Calendar      Calendar
 	Integrations  Integrations
+	LiveKit       LiveKit
 }
 
 type Server struct {
@@ -82,6 +84,24 @@ type Calendar struct {
 	GoogleEnabled       bool
 }
 
+type LiveKit struct {
+	URL       string `env:"LIVEKIT_URL"`
+	APIKey    string `env:"LIVEKIT_API_KEY"`
+	APISecret string `env:"LIVEKIT_API_SECRET"`
+}
+
+func (l LiveKit) validate() error {
+	if l.URL == "" || l.APIKey == "" || l.APISecret == "" {
+		return fmt.Errorf("config: LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET are required")
+	}
+
+	if u, err := url.Parse(l.URL); err != nil || (u.Scheme != "wss" && u.Scheme != "ws") || u.Host == "" {
+		return fmt.Errorf("config: LIVEKIT_URL must be a ws:// or wss:// address")
+	}
+
+	return nil
+}
+
 type Integrations struct {
 	ZoomClientID      string `env:"ZOOM_CLIENT_ID"`
 	ZoomClientSecret  string `env:"ZOOM_CLIENT_SECRET"`
@@ -122,6 +142,10 @@ func C() Config {
 		var err error
 		config, err = parseEnv[Config](env.Options{})
 		if err != nil {
+			log.Fatal(err)
+		}
+
+		if err := config.LiveKit.validate(); err != nil {
 			log.Fatal(err)
 		}
 

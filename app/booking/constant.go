@@ -19,11 +19,17 @@ const (
 	maxSlugRunes    = 64
 	dateLayout      = "2006-01-02"
 	syncTimeout     = 45 * time.Second
+	identityBytes   = 8
+	defaultJoinName = "Guest"
+	joinEarly       = 15 * time.Minute
+	joinLate        = time.Hour
+	joinTokenTTL    = 4 * time.Hour
 
 	locationMeet     = "google-meet"
 	locationInPerson = "in-person"
 	locationZoom     = "zoom"
 	locationTeams    = "microsoft-teams"
+	locationLiveKit  = "livekit"
 
 	checkoutTTL         = 31 * time.Minute
 	paymentTTL          = 33 * time.Minute

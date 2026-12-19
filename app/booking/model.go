@@ -134,6 +134,8 @@ type GuestBooking struct {
 	Title               string         `json:"title"`
 	Start               time.Time      `json:"start"`
 	End                 time.Time      `json:"end"`
+	JoinFrom            time.Time      `json:"joinFrom"`
+	JoinUntil           time.Time      `json:"joinUntil"`
 	Status              string         `json:"status"`
 	Attendee            GuestAttendee  `json:"attendee"`
 	Notes               string         `json:"notes"`
@@ -192,4 +194,13 @@ type PublicProfile struct {
 type PublicUserLink struct {
 	Host PublicHost      `json:"host"`
 	Link PublicEventType `json:"link"`
+}
+
+type JoinRequest struct {
+	Name string `json:"name"`
+}
+
+type JoinResponse struct {
+	URL   string `json:"url"`
+	Token string `json:"token"`
 }

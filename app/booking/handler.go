@@ -219,3 +219,18 @@ func (h *Handler) StripeWebhook(c echo.Context) error {
 
 	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(struct{}{}))
 }
+
+func (h *Handler) JoinMeeting(c echo.Context) error {
+	var req JoinRequest
+
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, app.NewErrorResponse(&app.Err_InvalidRequest))
+	}
+
+	resp, err := h.svc.JoinMeeting(c.Request().Context(), c.Param("uid"), req)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, app.NewErrorResponse(err))
+	}
+
+	return c.JSON(http.StatusOK, app.HTTPSuccessResponse(resp))
+}

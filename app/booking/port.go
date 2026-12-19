@@ -20,6 +20,7 @@ type paymentAccounts interface {
 type calendarSync interface {
 	AddBookingEvents(ctx context.Context, bookingID int64, hostUserIDs []int64, ev app.CalendarEvent) (string, error)
 	RemoveBookingEvents(ctx context.Context, bookingID int64) error
+	MeetReady(ctx context.Context, userID int64) (bool, error)
 }
 
 type meetings interface {

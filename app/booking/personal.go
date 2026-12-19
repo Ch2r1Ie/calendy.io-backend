@@ -359,6 +359,17 @@ func (s *Service) availableLocations(ctx context.Context, userID int64, e repo.T
 	available := make([]repo.MeetingLocation, 0)
 
 	for _, option := range eventLocationOptions(e) {
+		if option.Type == locationMeet && option.URL == "" && s.calendar != nil {
+			ready, err := s.calendar.MeetReady(ctx, userID)
+			if err != nil {
+				return nil, err
+			}
+
+			if !ready {
+				continue
+			}
+		}
+
 		if isVideo(option.Type) && option.URL == "" {
 			if s.video == nil {
 				continue

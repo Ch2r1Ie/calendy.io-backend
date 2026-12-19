@@ -2,7 +2,6 @@ package booking
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/url"
@@ -196,8 +195,7 @@ func (s *Service) paidBooking(ctx context.Context, b repo.TblBooking) {
 		hosts = append(hosts, n.UserID)
 	}
 
-	var place repo.MeetingLocation
-	_ = json.Unmarshal(b.LocationOption, &place)
+	place := bookingPlace(b)
 	shared, _ := s.seatedLink(ctx, b)
 	venue := bookedPlace{location: place.Type, address: place.Address, url: place.URL, sharedLink: shared}
 	s.booked(ctx, b, hosts, venue)

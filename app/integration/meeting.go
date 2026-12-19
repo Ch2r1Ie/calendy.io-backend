@@ -21,6 +21,10 @@ func meetingLock(userID int64) *sync.Mutex {
 }
 
 func (s *Service) VideoReady(ctx context.Context, userID int64, provider string) (bool, error) {
+	if provider == providerLiveKit {
+		return true, nil
+	}
+
 	if !isMeetingProvider(provider) || !s.configured(provider) {
 		return false, nil
 	}
