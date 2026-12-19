@@ -105,7 +105,7 @@ the root `ARCHITECTURE.md`.
 
 No `app/<feature>` imports another. Shared types and helpers live in `app/`
 itself (`app.Span`, `app.CalendarEvent`, `app.RoundRobinCandidate`) and in
-`db/repo` (`repo.TimeRange`, `repo.DateOverride`). Features reach each other
+`db/repo` (`repo.TimeRange`, `repo.DateRules`). Features reach each other
 only through interfaces that `main.go` satisfies.
 
 ## main.go shape

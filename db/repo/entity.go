@@ -75,7 +75,6 @@ type TblSchedule struct {
 	TimeZone  string
 	IsDefault bool
 	Weekly    []byte
-	Overrides []byte
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }

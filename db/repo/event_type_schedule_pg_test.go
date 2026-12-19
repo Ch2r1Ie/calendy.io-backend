@@ -31,7 +31,7 @@ func TestPostgresEventTypeSchedule(t *testing.T) {
 	}
 
 	weekly := []byte(`[[],[],[],[],[],[],[]]`)
-	sched, err := r.AddSchedule(ctx, TblSchedule{UserID: userID, Name: "Evenings", TimeZone: "UTC", Weekly: weekly, Overrides: []byte(`[]`), CreatedAt: now, UpdatedAt: now}, 10)
+	sched, err := r.AddSchedule(ctx, TblSchedule{UserID: userID, Name: "Evenings", TimeZone: "UTC", Weekly: weekly, CreatedAt: now, UpdatedAt: now}, 10)
 	if err != nil {
 		t.Fatal(err)
 	}

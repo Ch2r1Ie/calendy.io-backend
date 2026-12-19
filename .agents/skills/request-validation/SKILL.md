@@ -34,7 +34,7 @@ When either side changes, change both in the same task.
 - Shared helpers in `app/`: `app.ValidEmail`, `app.ValidTimeZone`,
   `app.LoadTimeZone`.
 - Per feature, in the service: `buildEventType`, `cleanProfile`, `cleanEntry`,
-  `cleanRanges`/`cleanWeekly`/`cleanOverrides`, `parseGuest`, `changeStatus`.
+  `cleanRanges`/`cleanWeekly`, `parseGuest`, `changeStatus`.
 - Question rules: `repo.NormalizeQuestions` in `db/repo/question.go`.
 
 ## zod to Go map
@@ -52,7 +52,7 @@ When either side changes, change both in the same task.
 | `z.enum([...])` | `map[string]bool` lookup (`kinds`, `locations`, `timeFormats`, `weekStarts`, `validReasons`) |
 | time range: int, 0-1440, step 5, start < end | `cleanRanges` |
 | ranges: max 12, no overlap | `cleanRanges` |
-| weekly: exactly 7 days; overrides: max 400, unique dates | `cleanWeekly`, `cleanOverrides` |
+| weekly: exactly 7 days | `cleanWeekly` |
 | event duration 5-720; options max 6, unique, include default | `normalizeDurations` |
 | seats 2-1000; price 0-99999999 | `checkPaymentAndSeats` |
 | questions: max 20, label 1-100, id `^[a-z0-9-]{1,40}$` | `repo.NormalizeQuestions` |

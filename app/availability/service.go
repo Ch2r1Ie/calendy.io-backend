@@ -61,7 +61,7 @@ func (s *Service) Create(ctx context.Context, userID int64, req CreateRequest) (
 		return Schedule{}, &app.Err_InvalidRequest
 	}
 
-	weekly, overrides, err := encode(workWeek(), []repo.DateOverride{})
+	weekly, err := encode(workWeek())
 	if err != nil {
 		return Schedule{}, err
 	}
@@ -72,7 +72,6 @@ func (s *Service) Create(ctx context.Context, userID int64, req CreateRequest) (
 		Name:      name,
 		TimeZone:  timeZone,
 		Weekly:    weekly,
-		Overrides: overrides,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -100,11 +99,6 @@ func (s *Service) Update(ctx context.Context, userID, id int64, req UpdateReques
 		return Schedule{}, &app.Err_InvalidRequest
 	}
 
-	overrideList, ok := cleanOverrides(req.Overrides)
-	if !ok {
-		return Schedule{}, &app.Err_InvalidRequest
-	}
-
 	current, err := s.repo.Schedule(ctx, userID, id)
 	if errors.Is(err, repo.ErrNotFound) {
 		return Schedule{}, &app.Err_NotFound
@@ -127,7 +121,7 @@ func (s *Service) Update(ctx context.Context, userID, id int64, req UpdateReques
 		return Schedule{}, &app.Err_Conflict
 	}
 
-	weekly, overrides, err := encode(weeklyRanges, overrideList)
+	weekly, err := encode(weeklyRanges)
 	if err != nil {
 		return Schedule{}, err
 	}
@@ -139,7 +133,6 @@ func (s *Service) Update(ctx context.Context, userID, id int64, req UpdateReques
 		Name:      name,
 		TimeZone:  timeZone,
 		Weekly:    weekly,
-		Overrides: overrides,
 		UpdatedAt: now,
 	}
 
@@ -228,7 +221,6 @@ func (s *Service) Duplicate(ctx context.Context, userID, id int64) (Schedule, er
 		Name:      app.CopyName(src.Name, copyNameSuffix, maxNameRunes),
 		TimeZone:  src.TimeZone,
 		Weekly:    src.Weekly,
-		Overrides: src.Overrides,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -347,32 +339,6 @@ func cleanWeekly(weekly [][]repo.TimeRange) ([][]repo.TimeRange, bool) {
 	return out, true
 }
 
-func cleanOverrides(overrides []repo.DateOverride) ([]repo.DateOverride, bool) {
-	if len(overrides) > maxOverrides {
-		return nil, false
-	}
-
-	seen := make(map[string]bool, len(overrides))
-	out := make([]repo.DateOverride, 0, len(overrides))
-
-	for _, o := range overrides {
-		if _, err := time.Parse(overrideDate, o.Date); err != nil || seen[o.Date] {
-			return nil, false
-		}
-
-		seen[o.Date] = true
-		ranges, ok := cleanRanges(o.Ranges)
-		if !ok {
-			return nil, false
-		}
-
-		out = append(out, repo.DateOverride{Date: o.Date, Ranges: ranges})
-	}
-
-	slices.SortFunc(out, func(a, b repo.DateOverride) int { return cmp.Compare(a.Date, b.Date) })
-	return out, true
-}
-
 func workWeek() [][]repo.TimeRange {
 	week := make([][]repo.TimeRange, daysInWeek)
 	for d := range week {
@@ -385,18 +351,8 @@ func workWeek() [][]repo.TimeRange {
 	return week
 }
 
-func encode(weekly [][]repo.TimeRange, overrides []repo.DateOverride) ([]byte, []byte, error) {
-	w, err := json.Marshal(weekly)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	o, err := json.Marshal(overrides)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return w, o, nil
+func encode(weekly [][]repo.TimeRange) ([]byte, error) {
+	return json.Marshal(weekly)
 }
 
 func toSchedule(row repo.TblSchedule) (Schedule, error) {
@@ -406,17 +362,11 @@ func toSchedule(row repo.TblSchedule) (Schedule, error) {
 		return Schedule{}, err
 	}
 
-	overrides := []repo.DateOverride{}
-	if err := json.Unmarshal(row.Overrides, &overrides); err != nil {
-		return Schedule{}, err
-	}
-
 	return Schedule{
 		ID:        strconv.FormatInt(row.ID, 10),
 		Name:      row.Name,
 		TimeZone:  row.TimeZone,
 		IsDefault: row.IsDefault,
 		Weekly:    weekly,
-		Overrides: overrides,
 	}, nil
 }

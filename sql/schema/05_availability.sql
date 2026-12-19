@@ -5,7 +5,6 @@ CREATE TABLE schedules (
     time_zone  text        NOT NULL CHECK (char_length(time_zone) BETWEEN 1 AND 64),
     is_default boolean     NOT NULL DEFAULT false,
     weekly     jsonb       NOT NULL CHECK (jsonb_typeof(weekly) = 'array' AND jsonb_array_length(weekly) = 7),
-    overrides  jsonb       NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(overrides) = 'array'),
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL
 );

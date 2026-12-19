@@ -17,7 +17,7 @@ type ScheduleRepository interface {
 
 var _ ScheduleRepository = (*Repo)(nil)
 
-const scheduleColumns = "id, user_id, name, time_zone, is_default, weekly, overrides, created_at, updated_at"
+const scheduleColumns = "id, user_id, name, time_zone, is_default, weekly, created_at, updated_at"
 
 func (r *Repo) Schedules(ctx context.Context, userID int64) ([]TblSchedule, error) {
 	return queryAll(ctx, r.q, scanSchedule,
@@ -54,8 +54,8 @@ func (r *Repo) AddSchedule(ctx context.Context, s TblSchedule, limit int) (TblSc
 
 		s.IsDefault = !hasDefault
 		return tx.q.QueryRowContext(ctx,
-			"INSERT INTO schedules (user_id, name, time_zone, is_default, weekly, overrides, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
-			s.UserID, s.Name, s.TimeZone, s.IsDefault, s.Weekly, s.Overrides, s.CreatedAt, s.UpdatedAt,
+			"INSERT INTO schedules (user_id, name, time_zone, is_default, weekly, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+			s.UserID, s.Name, s.TimeZone, s.IsDefault, s.Weekly, s.CreatedAt, s.UpdatedAt,
 		).Scan(&s.ID)
 	})
 
@@ -68,8 +68,8 @@ func (r *Repo) AddSchedule(ctx context.Context, s TblSchedule, limit int) (TblSc
 
 func (r *Repo) UpdateSchedule(ctx context.Context, s TblSchedule) (TblSchedule, error) {
 	return queryOne(ctx, r.q, scanSchedule,
-		"UPDATE schedules SET name = $1, time_zone = $2, weekly = $3, overrides = $4, updated_at = $5 WHERE id = $6 AND user_id = $7 RETURNING "+scheduleColumns,
-		s.Name, s.TimeZone, s.Weekly, s.Overrides, s.UpdatedAt, s.ID, s.UserID,
+		"UPDATE schedules SET name = $1, time_zone = $2, weekly = $3, updated_at = $4 WHERE id = $5 AND user_id = $6 RETURNING "+scheduleColumns,
+		s.Name, s.TimeZone, s.Weekly, s.UpdatedAt, s.ID, s.UserID,
 	)
 }
 
@@ -112,5 +112,5 @@ func (r *Repo) DefaultSchedules(ctx context.Context, userIDs []int64) ([]TblSche
 }
 
 func scanSchedule(s scanner, out *TblSchedule) error {
-	return s.Scan(&out.ID, &out.UserID, &out.Name, &out.TimeZone, &out.IsDefault, &out.Weekly, &out.Overrides, &out.CreatedAt, &out.UpdatedAt)
+	return s.Scan(&out.ID, &out.UserID, &out.Name, &out.TimeZone, &out.IsDefault, &out.Weekly, &out.CreatedAt, &out.UpdatedAt)
 }

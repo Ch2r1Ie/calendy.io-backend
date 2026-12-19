@@ -102,8 +102,3 @@ type TimeRange struct {
 	Start int `json:"start"`
 	End   int `json:"end"`
 }
-
-type DateOverride struct {
-	Date   string      `json:"date"`
-	Ranges []TimeRange `json:"ranges"`
-}

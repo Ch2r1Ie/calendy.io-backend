@@ -29,23 +29,11 @@ func openSpans(row repo.TblSchedule, from, to time.Time) ([]app.Span, error) {
 		return nil, err
 	}
 
-	var overrides []repo.DateOverride
-
-	if err := json.Unmarshal(row.Overrides, &overrides); err != nil {
-		return nil, err
-	}
-
-	byDate := make(map[string][]repo.TimeRange, len(overrides))
-
-	for _, o := range overrides {
-		byDate[o.Date] = o.Ranges
-	}
-
 	var out []app.Span
 	last := midnight(to.In(loc)).AddDate(0, 0, 1)
 	for d := midnight(from.In(loc)).AddDate(0, 0, -1); !d.After(last); d = d.AddDate(0, 0, 1) {
-		ranges, ok := byDate[d.Format(dateLayout)]
-		if !ok && int(d.Weekday()) < len(weekly) {
+		var ranges []repo.TimeRange
+		if int(d.Weekday()) < len(weekly) {
 			ranges = weekly[d.Weekday()]
 		}
 
