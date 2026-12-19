@@ -1,108 +1,80 @@
 package booking
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 
 	"backend/db/repo"
 )
 
-func weekdaySchedule(t *testing.T) repo.TblSchedule {
-	t.Helper()
-
-	hours := []repo.TimeRange{{Start: 9 * 60, End: 17 * 60}}
-	weekly, err := json.Marshal([][]repo.TimeRange{nil, hours, hours, hours, hours, hours, nil})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return repo.TblSchedule{TimeZone: "Asia/Bangkok", Weekly: weekly, Overrides: []byte("[]")}
-}
-
-func TestOpenSpansForPickedDays(t *testing.T) {
-	row := weekdaySchedule(t)
-	loc, _ := time.LoadLocation("Asia/Bangkok")
-	from := time.Date(2026, 12, 19, 0, 0, 0, 0, loc)
-	to := time.Date(2026, 12, 21, 23, 0, 0, 0, loc)
+func TestDatedSpansOpenPickedDaysOnly(t *testing.T) {
+	bangkok, _ := time.LoadLocation("Asia/Bangkok")
+	from := time.Date(2026, 12, 18, 0, 0, 0, 0, bangkok)
+	to := time.Date(2026, 12, 22, 0, 0, 0, 0, bangkok)
 
 	cases := []struct {
 		name  string
 		dates repo.DateRules
-		want  int
+		days  []string
 	}{
-		{"no limit keeps the weekly days", repo.DateRules{}, 0},
-		{"weekend range opens those days", repo.DateRules{From: "2026-12-19", To: "2026-12-20"}, 2},
-		{"specific weekend day opens it", repo.DateRules{Only: []string{"2026-12-20"}}, 1},
-		{"range without an end still narrows only", repo.DateRules{From: "2026-12-19"}, 0},
+		{"weekend range", repo.DateRules{From: "2026-12-19", To: "2026-12-20"}, []string{"2026-12-19", "2026-12-20"}},
+		{"specific day", repo.DateRules{Only: []string{"2026-12-20"}}, []string{"2026-12-20"}},
+		{"range and days intersect", repo.DateRules{From: "2026-12-19", To: "2026-12-21", Only: []string{"2026-12-21", "2026-12-25"}}, []string{"2026-12-21"}},
 	}
 
 	for _, c := range cases {
-		spans, _, err := openSpans(row, c.dates, from, to)
-		if err != nil {
-			t.Fatal(err)
+		spans := datedSpans(c.dates, bangkok, from, to)
+
+		if len(spans) != len(c.days) {
+			t.Fatalf("%s: got %d spans, want %d", c.name, len(spans), len(c.days))
 		}
 
-		weekend := 0
-
-		for _, s := range spans {
-			if day := s.Start.In(loc).Weekday(); day == time.Saturday || day == time.Sunday {
-				weekend++
+		for i, span := range spans {
+			if got := span.Start.In(bangkok).Format(dateLayout); got != c.days[i] {
+				t.Fatalf("%s: span %d on %s, want %s", c.name, i, got, c.days[i])
 			}
-		}
 
-		if weekend != c.want {
-			t.Fatalf("%s: got %d weekend spans, want %d", c.name, weekend, c.want)
+			if h, m := span.Start.In(bangkok).Hour(), span.Start.In(bangkok).Minute(); h != 9 || m != 0 {
+				t.Fatalf("%s: starts at %02d:%02d, want 09:00", c.name, h, m)
+			}
+
+			if span.End.Sub(span.Start) != 8*time.Hour {
+				t.Fatalf("%s: lasts %s, want 8h", c.name, span.End.Sub(span.Start))
+			}
 		}
 	}
 }
 
-func TestPickedDayUsesScheduleZoneWhenLinkZoneDiffers(t *testing.T) {
-	row := weekdaySchedule(t)
+func TestDatedSpansUseTheTimeWindow(t *testing.T) {
 	bangkok, _ := time.LoadLocation("Asia/Bangkok")
-	la, _ := time.LoadLocation("America/Los_Angeles")
-	dates := repo.DateRules{Only: []string{"2026-12-20"}}
-	o := offer{dates: dates, zone: la, dur: 15 * time.Minute}
+	dates := repo.DateRules{Only: []string{"2026-12-20"}, TimeFrom: "10:30", TimeTo: "12:00"}
 
-	spans, zone, err := openSpans(row, dates, time.Date(2026, 12, 19, 0, 0, 0, 0, bangkok), time.Date(2026, 12, 21, 0, 0, 0, 0, bangkok))
-	if err != nil {
-		t.Fatal(err)
+	spans := datedSpans(dates, bangkok, time.Date(2026, 12, 20, 0, 0, 0, 0, bangkok), time.Date(2026, 12, 20, 23, 0, 0, 0, bangkok))
+	if len(spans) != 1 {
+		t.Fatalf("got %d spans", len(spans))
 	}
 
-	picked := 0
-
-	for _, span := range spans {
-		if span.Start.In(bangkok).Format("2006-01-02") != "2026-12-20" {
-			continue
-		}
-
-		picked++
-
-		for at := span.Start; at.Before(span.End); at = at.Add(15 * time.Minute) {
-			if !o.allowsIn(at, o.dur, zone) {
-				t.Fatalf("%s must stay bookable", at.In(bangkok))
-			}
-		}
-	}
-
-	if picked != 1 {
-		t.Fatalf("got %d spans on the picked day", picked)
+	if spans[0].End.Sub(spans[0].Start) != 90*time.Minute || spans[0].Start.In(bangkok).Format("15:04") != "10:30" {
+		t.Fatalf("got %s to %s", spans[0].Start.In(bangkok), spans[0].End.In(bangkok))
 	}
 }
 
-func TestEmptyOverrideKeepsPickedDayClosed(t *testing.T) {
-	row := weekdaySchedule(t)
-	row.Overrides = []byte(`[{"date":"2026-12-20","ranges":[]}]`)
-	bangkok, _ := time.LoadLocation("Asia/Bangkok")
-
-	spans, _, err := openSpans(row, repo.DateRules{Only: []string{"2026-12-20"}}, time.Date(2026, 12, 19, 0, 0, 0, 0, bangkok), time.Date(2026, 12, 21, 0, 0, 0, 0, bangkok))
-	if err != nil {
-		t.Fatal(err)
+func TestDatesOnlyNeedsACompleteChoice(t *testing.T) {
+	cases := map[string]struct {
+		dates repo.DateRules
+		want  bool
+	}{
+		"nothing":     {repo.DateRules{}, false},
+		"start only":  {repo.DateRules{From: "2026-12-19"}, false},
+		"end only":    {repo.DateRules{To: "2026-12-19"}, false},
+		"full range":  {repo.DateRules{From: "2026-12-19", To: "2026-12-20"}, true},
+		"single days": {repo.DateRules{Only: []string{"2026-12-19"}}, true},
+		"time window": {repo.DateRules{TimeFrom: "09:00", TimeTo: "10:00"}, false},
 	}
 
-	for _, span := range spans {
-		if span.Start.In(bangkok).Format("2006-01-02") == "2026-12-20" {
-			t.Fatal("the overridden day must stay closed")
+	for name, c := range cases {
+		if got := datesOnly(c.dates); got != c.want {
+			t.Fatalf("%s: got %v", name, got)
 		}
 	}
 }
