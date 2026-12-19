@@ -10,16 +10,17 @@ import (
 func TestDatedSpansOpenPickedDaysOnly(t *testing.T) {
 	bangkok, _ := time.LoadLocation("Asia/Bangkok")
 	from := time.Date(2026, 12, 18, 0, 0, 0, 0, bangkok)
-	to := time.Date(2026, 12, 22, 0, 0, 0, 0, bangkok)
+	to := time.Date(2026, 12, 24, 0, 0, 0, 0, bangkok)
 
 	cases := []struct {
 		name  string
 		dates repo.DateRules
 		days  []string
 	}{
-		{"weekend range", repo.DateRules{From: "2026-12-19", To: "2026-12-20"}, []string{"2026-12-19", "2026-12-20"}},
+		{"weekend range", repo.DateRules{From: "2026-12-19", To: "2026-12-20"}, []string{"2026-12-19"}},
 		{"specific day", repo.DateRules{Only: []string{"2026-12-20"}}, []string{"2026-12-20"}},
-		{"range and days intersect", repo.DateRules{From: "2026-12-19", To: "2026-12-21", Only: []string{"2026-12-21", "2026-12-25"}}, []string{"2026-12-21"}},
+		{"range and days intersect", repo.DateRules{From: "2026-12-19", To: "2026-12-23", Only: []string{"2026-12-21", "2026-12-25"}}, []string{"2026-12-21"}},
+		{"separate days stay apart", repo.DateRules{Only: []string{"2026-12-19", "2026-12-22"}}, []string{"2026-12-19", "2026-12-22"}},
 	}
 
 	for _, c := range cases {
@@ -34,14 +35,20 @@ func TestDatedSpansOpenPickedDaysOnly(t *testing.T) {
 				t.Fatalf("%s: span %d on %s, want %s", c.name, i, got, c.days[i])
 			}
 
-			if h, m := span.Start.In(bangkok).Hour(), span.Start.In(bangkok).Minute(); h != 9 || m != 0 {
-				t.Fatalf("%s: starts at %02d:%02d, want 09:00", c.name, h, m)
-			}
-
-			if span.End.Sub(span.Start) != 8*time.Hour {
-				t.Fatalf("%s: lasts %s, want 8h", c.name, span.End.Sub(span.Start))
+			if h, m := span.Start.In(bangkok).Hour(), span.Start.In(bangkok).Minute(); h != 0 || m != 0 {
+				t.Fatalf("%s: starts at %02d:%02d, want 00:00", c.name, h, m)
 			}
 		}
+	}
+}
+
+func TestDatedSpansDefaultToTheWholeDay(t *testing.T) {
+	bangkok, _ := time.LoadLocation("Asia/Bangkok")
+	dates := repo.DateRules{Only: []string{"2026-12-19"}}
+
+	spans := datedSpans(dates, bangkok, time.Date(2026, 12, 19, 0, 0, 0, 0, bangkok), time.Date(2026, 12, 19, 23, 0, 0, 0, bangkok))
+	if len(spans) != 1 || spans[0].End.Sub(spans[0].Start) != 24*time.Hour {
+		t.Fatalf("got %v", spans)
 	}
 }
 

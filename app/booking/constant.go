@@ -18,8 +18,8 @@ const (
 	maxHandleRunes  = 40
 	maxSlugRunes    = 64
 	dateLayout      = "2006-01-02"
-	defaultDayStart = 9 * 60
-	defaultDayEnd   = 17 * 60
+	defaultDayStart = 0
+	defaultDayEnd   = 24 * 60
 	syncTimeout     = 45 * time.Second
 	identityBytes   = 8
 	defaultJoinName = "Guest"
