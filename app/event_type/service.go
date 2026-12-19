@@ -272,7 +272,6 @@ func (s *Service) buildEventType(ctx context.Context, userID int64, req CreateRe
 		PriceCents:            payment.PriceCents,
 		Currency:              payment.Currency,
 		SeatsPerSlot:          seats.PerSlot,
-		SeatsShowAttendees:    seats.ShowAttendees,
 		SeatsShowAvailability: seats.ShowAvailability,
 		Questions:             encodedQuestions,
 		DurationOptions:       encodedDurations,
@@ -573,7 +572,7 @@ func toSeats(row repo.TblEventType) *Seats {
 		return nil
 	}
 
-	return &Seats{PerSlot: row.SeatsPerSlot, ShowAttendees: row.SeatsShowAttendees, ShowAvailability: row.SeatsShowAvailability}
+	return &Seats{PerSlot: row.SeatsPerSlot, ShowAvailability: row.SeatsShowAvailability}
 }
 
 func nonEmptyPrices(in map[int]int) map[int]int {

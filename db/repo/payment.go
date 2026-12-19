@@ -14,8 +14,7 @@ type SeatTaker struct {
 }
 
 type LinkRules struct {
-	SeatsPerSlot       int
-	SeatsShowAttendees bool
+	SeatsPerSlot int
 }
 
 type PaymentCompletion struct {
@@ -202,9 +201,9 @@ func (r *Repo) SetPaymentStatus(ctx context.Context, id int64, from, to string, 
 
 func (r *Repo) LinkRules(ctx context.Context, eventTypeID int64) (LinkRules, error) {
 	var rules LinkRules
-	row := r.q.QueryRowContext(ctx, "SELECT seats_per_slot, seats_show_attendees FROM event_types WHERE id = $1", eventTypeID)
+	row := r.q.QueryRowContext(ctx, "SELECT seats_per_slot FROM event_types WHERE id = $1", eventTypeID)
 
-	if err := translate(row.Scan(&rules.SeatsPerSlot, &rules.SeatsShowAttendees)); err != nil {
+	if err := translate(row.Scan(&rules.SeatsPerSlot)); err != nil {
 		return LinkRules{}, err
 	}
 

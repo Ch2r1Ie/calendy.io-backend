@@ -15,7 +15,6 @@ CREATE TABLE event_types (
     price_cents      integer     NOT NULL DEFAULT 0 CHECK (price_cents BETWEEN 0 AND 99999999),
     currency         text        NOT NULL DEFAULT '' CHECK (currency ~ '^([a-z]{3})?$'),
     seats_per_slot   integer     NOT NULL DEFAULT 0 CHECK (seats_per_slot = 0 OR seats_per_slot BETWEEN 2 AND 1000),
-    seats_show_attendees boolean NOT NULL DEFAULT false,
     seats_show_availability boolean NOT NULL DEFAULT true,
     min_notice_minutes integer   NOT NULL DEFAULT 0 CHECK (min_notice_minutes BETWEEN 0 AND 43200),
     -- Free time kept clear before and after each booking of this link (minutes).

@@ -194,10 +194,6 @@ func (s *Service) toGuestBooking(ctx context.Context, v repo.BookingView) (Guest
 		out.Payment = toPaymentInfo(p, b.Status == repo.BookingAwaitingPay)
 	}
 
-	if out.OtherGuests, err = s.otherGuests(ctx, b); err != nil {
-		return GuestBooking{}, err
-	}
-
 	return out, nil
 }
 

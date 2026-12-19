@@ -146,7 +146,6 @@ type GuestBooking struct {
 	CanCancel           bool           `json:"canCancel"`
 	Addons              []repo.Addon   `json:"addons"`
 	Payment             *PaymentInfo   `json:"payment"`
-	OtherGuests         []string       `json:"otherGuests"`
 	ConfirmationTitle   string         `json:"confirmationTitle"`
 	ConfirmationMessage string         `json:"confirmationMessage"`
 }

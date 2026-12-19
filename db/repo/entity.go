@@ -47,7 +47,6 @@ type TblEventType struct {
 	PriceCents            int
 	Currency              string
 	SeatsPerSlot          int
-	SeatsShowAttendees    bool
 	SeatsShowAvailability bool
 	Questions             []byte
 	DurationOptions       []byte

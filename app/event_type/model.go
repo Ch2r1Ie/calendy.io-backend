@@ -45,7 +45,6 @@ type Checkout struct {
 
 type Seats struct {
 	PerSlot          int  `json:"perSlot"`
-	ShowAttendees    bool `json:"showAttendees"`
 	ShowAvailability bool `json:"showAvailability"`
 }
 

@@ -93,40 +93,6 @@ func (s *Service) seatLeader(ctx context.Context, sharedLink int64, b repo.TblBo
 	return repo.SeatTaker{}, false
 }
 
-func (s *Service) otherGuests(ctx context.Context, b repo.TblBooking) ([]string, error) {
-	out := []string{}
-
-	if b.Status == repo.BookingCanceled {
-		return out, nil
-	}
-
-	rules, err := s.bookings.LinkRules(ctx, b.EventTypeID)
-	if err != nil {
-		slog.ErrorContext(ctx, "failed to load the link rules to list the other guests", app.ErrAttr(err), slog.Int64("booking_id", b.ID))
-
-		return out, nil
-	}
-
-	if rules.SeatsPerSlot == 0 || !rules.SeatsShowAttendees {
-		return out, nil
-	}
-
-	takers, err := s.bookings.SeatTakers(ctx, b.EventTypeID, b.StartAt)
-	if err != nil {
-		slog.ErrorContext(ctx, "failed to load the other seat holders", app.ErrAttr(err))
-
-		return nil, err
-	}
-
-	for _, t := range takers {
-		if t.BookingID != b.ID {
-			out = append(out, t.Name)
-		}
-	}
-
-	return out, nil
-}
-
 func linkSeatRule(e repo.TblEventType) *seatRule {
 	if e.SeatsPerSlot == 0 {
 		return nil
