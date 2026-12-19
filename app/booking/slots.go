@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"backend/app"
@@ -14,24 +15,25 @@ import (
 type slotHost struct {
 	open []app.Span
 	busy []app.Span
+	zone *time.Location
 }
 
-func openSpans(row repo.TblSchedule, from, to time.Time) ([]app.Span, error) {
+func openSpans(row repo.TblSchedule, dates repo.DateRules, from, to time.Time) ([]app.Span, *time.Location, error) {
 	loc, err := time.LoadLocation(row.TimeZone)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var weekly [][]repo.TimeRange
 
 	if err := json.Unmarshal(row.Weekly, &weekly); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var overrides []repo.DateOverride
 
 	if err := json.Unmarshal(row.Overrides, &overrides); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	byDate := make(map[string][]repo.TimeRange, len(overrides))
@@ -40,12 +42,20 @@ func openSpans(row repo.TblSchedule, from, to time.Time) ([]app.Span, error) {
 		byDate[o.Date] = o.Ranges
 	}
 
+	fallback := firstOpenDay(weekly)
+
 	var out []app.Span
 	last := midnight(to.In(loc)).AddDate(0, 0, 1)
 	for d := midnight(from.In(loc)).AddDate(0, 0, -1); !d.After(last); d = d.AddDate(0, 0, 1) {
-		ranges, ok := byDate[d.Format(dateLayout)]
+		key := d.Format(dateLayout)
+
+		ranges, ok := byDate[key]
 		if !ok && int(d.Weekday()) < len(weekly) {
 			ranges = weekly[d.Weekday()]
+		}
+
+		if !ok && len(ranges) == 0 && pickedDay(dates, key) {
+			ranges = fallback
 		}
 
 		for _, r := range ranges {
@@ -56,7 +66,30 @@ func openSpans(row repo.TblSchedule, from, to time.Time) ([]app.Span, error) {
 		}
 	}
 
-	return app.MergeSpans(out), nil
+	return app.MergeSpans(out), loc, nil
+}
+
+func firstOpenDay(weekly [][]repo.TimeRange) []repo.TimeRange {
+	for i := 1; i <= len(weekly); i++ {
+		if ranges := weekly[i%len(weekly)]; len(ranges) > 0 {
+			return ranges
+		}
+	}
+
+	return nil
+}
+
+func pickedDay(dates repo.DateRules, day string) bool {
+	chosen := len(dates.Only) > 0 || (dates.From != "" && dates.To != "")
+	if !chosen {
+		return false
+	}
+
+	if (dates.From != "" && day < dates.From) || (dates.To != "" && day > dates.To) {
+		return false
+	}
+
+	return len(dates.Only) == 0 || slices.Contains(dates.Only, day)
 }
 
 func midnight(t time.Time) time.Time {
@@ -146,7 +179,7 @@ func (s *Service) slots(ctx context.Context, from, to time.Time, o offer) (Slots
 		return out, nil
 	}
 
-	host, found, taken, err := s.slotHost(ctx, o.userID, o.schedule, lo, hi, true, o.rule)
+	host, found, taken, err := s.slotHost(ctx, o.userID, o.schedule, o.dates, lo, hi, true, o.rule)
 	if err != nil {
 		return SlotsResponse{}, err
 	}
@@ -160,7 +193,7 @@ func (s *Service) slots(ctx context.Context, from, to time.Time, o offer) (Slots
 	}
 
 	for _, t := range hostSlots(host, o.dur, o.before, o.after, lo, hi) {
-		if !o.allows(t, o.dur) {
+		if !o.allowsIn(t, o.dur, host.zone) {
 			continue
 		}
 
@@ -203,7 +236,7 @@ func (s *Service) linkSchedule(ctx context.Context, userID int64, scheduleID *in
 	return defaults[0], true, nil
 }
 
-func (s *Service) slotHost(ctx context.Context, userID int64, scheduleID *int64, from, to time.Time, withBusy bool, rule *seatRule) (slotHost, bool, map[int64]int, error) {
+func (s *Service) slotHost(ctx context.Context, userID int64, scheduleID *int64, dates repo.DateRules, from, to time.Time, withBusy bool, rule *seatRule) (slotHost, bool, map[int64]int, error) {
 	ids := []int64{userID}
 
 	schedule, ok, err := s.linkSchedule(ctx, userID, scheduleID)
@@ -236,10 +269,10 @@ func (s *Service) slotHost(ctx context.Context, userID int64, scheduleID *int64,
 		busy = busyByHost(append(held, extra...))[userID]
 	}
 
-	open, err := openSpans(schedule, from, to)
+	open, zone, err := openSpans(schedule, dates, from, to)
 	if err != nil {
 		return slotHost{}, false, nil, err
 	}
 
-	return slotHost{open: open, busy: busy}, true, taken, nil
+	return slotHost{open: open, busy: busy, zone: zone}, true, taken, nil
 }

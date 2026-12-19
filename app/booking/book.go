@@ -164,16 +164,12 @@ func (s *Service) checkSlot(ctx context.Context, o offer, start, now time.Time, 
 		return &app.Err_SlotUnavailable
 	}
 
-	if !o.allows(start, o.dur) {
-		return &app.Err_SlotUnavailable
-	}
-
-	host, found, _, err := s.slotHost(ctx, o.userID, o.schedule, start, start.Add(o.dur), false, nil)
+	host, found, _, err := s.slotHost(ctx, o.userID, o.schedule, o.dates, start, start.Add(o.dur), false, nil)
 	if err != nil {
 		return err
 	}
 
-	if !found || len(starts(host.open, o.dur, start, start.Add(time.Nanosecond))) == 0 {
+	if !found || !o.allowsIn(start, o.dur, host.zone) || len(starts(host.open, o.dur, start, start.Add(time.Nanosecond))) == 0 {
 		return &app.Err_SlotUnavailable
 	}
 
@@ -308,6 +304,10 @@ func validAnswer(kind, v string) bool {
 }
 
 func (o offer) allows(t time.Time, dur time.Duration) bool {
+	return o.allowsIn(t, dur, o.zone)
+}
+
+func (o offer) allowsIn(t time.Time, dur time.Duration, dayZone *time.Location) bool {
 	d := o.dates
 	if d.From == "" && d.To == "" && len(d.Only) == 0 && d.TimeFrom == "" {
 		return true
@@ -319,7 +319,12 @@ func (o offer) allows(t time.Time, dur time.Duration) bool {
 	}
 
 	local := t.In(zone)
-	day := local.Format("2006-01-02")
+
+	if dayZone == nil {
+		dayZone = zone
+	}
+
+	day := t.In(dayZone).Format("2006-01-02")
 
 	if (d.From != "" && day < d.From) || (d.To != "" && day > d.To) {
 		return false
